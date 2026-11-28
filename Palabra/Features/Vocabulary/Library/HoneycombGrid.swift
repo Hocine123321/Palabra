@@ -10,7 +10,8 @@ struct HoneycombGrid: View {
     private let tileSize: CGFloat = 100
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.md) {
+        // Lazy: 200 words are ~70 rows, each with context menus and per-tile settings; only visible rows are built.
+        LazyVStack(spacing: Theme.Spacing.md) {
             ForEach(Array(Honeycomb.rows(words, columns: columns).enumerated()), id: \.offset) { _, row in
                 HStack(spacing: Theme.Spacing.md) {
                     if row.count == columns - 1 {

@@ -30,7 +30,9 @@ struct VocabularyLibraryView: View {
     @State private var randomCount = 0
 
     var body: some View {
-        ZStack {
+        // One filter/sort pass per render: it was run up to five times (grid, empty check, toolbar...).
+        let shown = filteredWords
+        return ZStack {
             ScreenBackdrop()
             ScrollView {
                 if !queuedItems.isEmpty {
@@ -56,11 +58,11 @@ struct VocabularyLibraryView: View {
                     TagFilterBar(tags: LibrarySections.tagCounts(words.filter(kind.includes)), selected: $selectedTag)
                         .padding(.top, Theme.Spacing.sm)
                 }
-                if filteredWords.isEmpty {
+                if shown.isEmpty {
                     emptyContent.padding(.top, Theme.Spacing.xl)
                 } else if showSections {
                     SectionedLibraryView(
-                        sections: LibrarySections.group(filteredWords, order: environment.organizerSettings.sectionOrder, unorganizedTitle: "Not organized yet"),
+                        sections: LibrarySections.group(shown, order: environment.organizerSettings.sectionOrder, unorganizedTitle: "Not organized yet"),
                         layout: environment.libraryLayout,
                         showTags: environment.organizerSettings.showTagsInList,
                         onSelect: open,
@@ -68,10 +70,10 @@ struct VocabularyLibraryView: View {
                     )
                     .padding(.top, Theme.Spacing.md)
                 } else if environment.libraryLayout == .grid {
-                    HoneycombGrid(words: filteredWords, onSelect: open, onDeleteRequest: softDelete)
+                    HoneycombGrid(words: shown, onSelect: open, onDeleteRequest: softDelete)
                         .padding(.top, Theme.Spacing.md)
                 } else {
-                    WordListView(words: filteredWords, showTags: environment.organizerSettings.showTagsInList, onSelect: open, onDeleteRequest: softDelete)
+                    WordListView(words: shown, showTags: environment.organizerSettings.showTagsInList, onSelect: open, onDeleteRequest: softDelete)
                         .padding(.top, Theme.Spacing.md)
                 }
             }
@@ -96,7 +98,7 @@ struct VocabularyLibraryView: View {
                 Button(action: openRandom) {
                     Image(systemName: "shuffle")
                 }
-                .disabled(filteredWords.isEmpty)
+                .disabled(shown.isEmpty)
                 .accessibilityLabel("Random Word")
                 .accessibilityIdentifier("randomWordButton")
                 Menu {
@@ -273,10 +275,11 @@ struct VocabularyLibraryView: View {
 
     /// Opens a random word from what the library is showing now (respects the filter, search and tag).
     private func openRandom() {
-        guard let id = RandomWord.pick(from: filteredWords.map(\.id), excluding: lastRandomID) else { return }
+        let ids = filteredWords.map(\.id)
+        guard let id = RandomWord.pick(from: ids, excluding: lastRandomID) else { return }
         lastRandomID = id
         randomCount += 1
-        environment.router.wordOrder = filteredWords.map(\.id)
+        environment.router.wordOrder = ids
         environment.router.openWord(id)
     }
 

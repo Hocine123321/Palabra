@@ -53,6 +53,9 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        // UIKit-backed containers (tab bar, navigation, forms) keep the old layout direction on a live
+        // language change; a new identity rebuilds the tree as a relaunch would. Tab and path live in the router.
+        .id(environment.appLanguage)
         .overlay(alignment: .top) { ResilienceOverlay() }
         // The deeper orange: toolbar text and link buttons need 4.5:1 on cream, and white labels on prominent buttons need it too.
         .tint(Theme.accentDeep)
