@@ -140,20 +140,23 @@ struct ArtifactDetailView: View {
         } else {
             // The same views in both modes (only their values change), so the page is never reloaded and keeps its state.
             VStack(spacing: Theme.Spacing.sm) {
-                AppRendererView(
-                    html: snapshot.html,
-                    registry: environment.capabilities,
-                    session: session,
-                    granted: ArtifactApproval.effective(kind: .app, requested: snapshot.requests, granted: snapshot.granted, registry: environment.capabilities),
-                    log: log,
-                    colorScheme: colorScheme,
-                    language: environment.appLanguage
-                )
-                .id(webID)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: fullscreen ? 0 : Theme.Radius.card, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: fullscreen ? 0 : Theme.Radius.card, style: .continuous))
-                .overlay(alignment: .topTrailing) {
+                // The page and the exit button are separate layers: the page fills the whole screen in full screen (under the status
+                // bar and the home indicator; the keyboard still moves it), while the button stays inside the safe area.
+                ZStack(alignment: .topTrailing) {
+                    AppRendererView(
+                        html: snapshot.html,
+                        registry: environment.capabilities,
+                        session: session,
+                        granted: ArtifactApproval.effective(kind: .app, requested: snapshot.requests, granted: snapshot.granted, registry: environment.capabilities),
+                        log: log,
+                        colorScheme: colorScheme,
+                        language: environment.appLanguage
+                    )
+                    .id(webID)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: fullscreen ? 0 : Theme.Radius.card, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: fullscreen ? 0 : Theme.Radius.card, style: .continuous))
+                    .ignoresSafeArea(.container, edges: fullscreen ? .all : [])
                     if fullscreen {
                         Button { setFullscreen(false) } label: {
                             Image(systemName: "arrow.down.right.and.arrow.up.left")
