@@ -343,7 +343,7 @@ final class ChatSession {
         switch result {
         case .success(let value):
             turns[turnIndex].actions[actionIndex].state = .applied
-            turns[turnIndex].actions[actionIndex].result = String(value.jsonString.prefix(ChatLimits.maxResultLength))
+            turns[turnIndex].actions[actionIndex].result = ChatResultClipper.clip(value)
         case .failure(let error):
             turns[turnIndex].actions[actionIndex].state = .failed
             turns[turnIndex].actions[actionIndex].result = Self.text(for: error)

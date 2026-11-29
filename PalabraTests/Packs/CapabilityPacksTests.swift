@@ -74,7 +74,7 @@ final class CapabilityPacksTests: XCTestCase {
             .object(["words": .array([.number(1)])]),
             .object(["words": .array([.string("   ")])]),
             .object(["words": .array([.string(String(repeating: "a", count: 81))])]),
-            .object(["words": .array((0..<21).map { .string("w\($0)") })]),
+            .object(["words": .array((0..<101).map { .string("w\($0)") })]),
         ] {
             guard case .failure(.badArgs) = await call("words.add", bad) else { XCTFail("expected badArgs for \(bad)"); continue }
         }
@@ -87,6 +87,35 @@ final class CapabilityPacksTests: XCTestCase {
         XCTAssertTrue(queue.allItems().isEmpty)
         let ungranted = await call("words.add", args, granted: [])
         XCTAssertEqual(ungranted, .failure(.notGranted))
+    }
+
+    func testAddAcceptsTheShapesModelsActuallySend() async throws {
+        let shapes: [JSONValue] = [
+            .object(["words": .string("casa, perro\nsol")]),
+            .object(["words": .string(#"["casa","perro","sol"]"#)]),
+            .object(["word": .string("casa")]),
+            .object(["words": .object(["words": .array([.string("casa"), .string("perro"), .string("sol")])])]),
+            .object(["words": .array([.object(["word": .string("casa")]), .object(["spanish": .string("perro")]), .string("sol")])]),
+            .object(["items": .array([.string("casa"), .string("perro"), .string("sol")])]),
+        ]
+        for (index, shape) in shapes.enumerated() {
+            let result = await call("words.add", shape)
+            guard case .success(let value) = result else { XCTFail("shape \(index) failed: \(result)"); continue }
+            XCTAssertGreaterThanOrEqual((value["queued"]?.intValue ?? 0) + strings(value["alreadyQueued"]).count, 1, "shape \(index)")
+        }
+        XCTAssertEqual(Set(queue.allItems().map(\.inputWord)), ["casa", "perro", "sol"])
+    }
+
+    func testAddTakesUpToOneHundredWordsInOneCall() async {
+        let result = await call("words.add", .object(["words": .array((0..<100).map { .string("palabra\($0)") })]))
+        guard case .success(let value) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(value["queued"]?.intValue, 100)
+    }
+
+    func testTheErrorForAnEmptyListShowsTheRightShape() async {
+        let result = await call("words.add", .object([:]))
+        guard case .failure(.badArgs(let message)) = result else { return XCTFail("expected badArgs") }
+        XCTAssertTrue(message.contains("[\"casa\""), message)
     }
 
     // MARK: words.place
@@ -119,7 +148,7 @@ final class CapabilityPacksTests: XCTestCase {
             .object(["words": .array([.object(["id": .string(nube.id.uuidString)])])]),
             .object(["words": .array([.object(["id": .string("nope"), "category": .string("A")])])]),
             .object(["words": .array([.object(["id": .string(nube.id.uuidString), "tags": .string("a")])])]),
-            .object(["words": .array((0..<51).map { .object(["key": .string("w\($0)"), "category": .string("A")]) })]),
+            .object(["words": .array((0..<201).map { .object(["key": .string("w\($0)"), "category": .string("A")]) })]),
         ] {
             guard case .failure(.badArgs) = await call("words.place", bad) else { XCTFail("expected badArgs for \(bad)"); continue }
         }
@@ -174,11 +203,25 @@ final class CapabilityPacksTests: XCTestCase {
             .object(["deck": .string(""), "cards": .array([.object(["front": .string("a"), "back": .string("b")])])]),
             .object(["deck": .string("D"), "cards": .array([])]),
             .object(["deck": .string("D"), "cards": .array([.object(["front": .string("a")])])]),
-            .object(["deck": .string("D"), "cards": .array((0..<31).map { .object(["front": .string("f\($0)"), "back": .string("b")]) })]),
+            .object(["deck": .string("D"), "cards": .array((0..<101).map { .object(["front": .string("f\($0)"), "back": .string("b")]) })]),
         ] {
             guard case .failure(.badArgs) = await call("study.addCards", bad) else { XCTFail("expected badArgs for \(bad)"); continue }
         }
         XCTAssertTrue(cards.decks().isEmpty)
+    }
+
+    func testAddCardsAcceptsQuestionAnswerPairsAndAStringList() async throws {
+        let result = await call("study.addCards", .object(["deck": .string("Food"), "cards": .array([.object(["question": .string("pan"), "answer": .string("bread")]), .object(["front": .string("sal"), "back": .string("salt")])])]))
+        guard case .success(let value) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(value["added"]?.intValue, 2)
+    }
+
+    func testPlaceTakesWordAsTheKeyName() async throws {
+        let nube = addWord("nube")
+        let result = await call("words.place", .object(["words": .array([.object(["word": .string("nube"), "category": .string("Sky")])])]))
+        guard case .success = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(words.find(key: "nube")?.category, "Sky")
+        _ = nube
     }
 
     func testDescribeLinesAreReadableAndManualListsThePacks() {

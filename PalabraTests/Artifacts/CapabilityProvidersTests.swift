@@ -19,7 +19,7 @@ final class CapabilityProvidersTests: XCTestCase {
     }()
     private var now: Date { iso.date(from: "2026-10-07T12:00:00Z")! } // a Wednesday
     private let session = ArtifactSession(artifactID: UUID(), dryRun: false)
-    private let everything: Set<String> = ["library.words", "library.word", "stats.wordsPerDay", "stats.wordsPerWeek"]
+    private let everything: Set<String> = ["library.words", "library.word", "library.overview", "stats.wordsPerDay", "stats.wordsPerWeek"]
 
     override func setUp() {
         container = try! ModelContainer(for: Schema([Word.self, WordQueueItem.self]), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
@@ -59,7 +59,7 @@ final class CapabilityProvidersTests: XCTestCase {
     func testRegistryNamesAreUniqueAndComplete() {
         XCTAssertEqual(
             registry.all.map(\.name),
-            ["ai.generate", "library.word", "library.words", "review.flag", "review.list", "stats.wordsPerDay", "stats.wordsPerWeek", "storage.get", "storage.remove", "storage.set", "study.addCards", "study.decks", "words.add", "words.place"]
+            ["ai.generate", "library.overview", "library.word", "library.words", "review.flag", "review.list", "stats.wordsPerDay", "stats.wordsPerWeek", "storage.get", "storage.remove", "storage.set", "study.addCards", "study.decks", "words.add", "words.place"]
         )
         XCTAssertEqual(registry.capability(named: "storage.get")?.kind, .local)
         XCTAssertEqual(registry.capability(named: "library.words")?.kind, .read)
@@ -127,6 +127,24 @@ final class CapabilityProvidersTests: XCTestCase {
         guard case .failure(.badArgs) = result else { return XCTFail("expected badArgs, got \(result)") }
         let nonObject = await call("library.words", .string("x"))
         guard case .failure(.badArgs) = nonObject else { return XCTFail("expected badArgs, got \(nonObject)") }
+    }
+
+    func testLibraryWordsCompactKeepsOnlyTheFieldsAChatNeeds() async {
+        addWord("hablar", at: "2026-10-01T10:00:00Z", category: "Daily life", tags: ["verb"])
+        let item = array(await call("library.words", .object(["compact": .bool(true)]))).first
+        XCTAssertEqual(Set(item?.objectValue?.keys.map { $0 } ?? []), ["id", "spanish", "translation", "category", "tags"])
+    }
+
+    func testLibraryOverviewCountsWordsSectionsAndTags() async {
+        addWord("uno", at: "2026-10-01T10:00:00Z", category: "Daily life", tags: ["verb"])
+        addWord("dos", at: "2026-10-02T10:00:00Z", category: "Daily life", tags: ["verb", "noun"])
+        addWord("tres", at: "2026-10-03T10:00:00Z")
+        guard case .success(let value) = await call("library.overview") else { return XCTFail("expected success") }
+        XCTAssertEqual(value["total"]?.intValue, 3)
+        XCTAssertEqual(value["uncategorized"]?.intValue, 1)
+        XCTAssertEqual(value["categories"]?.arrayValue?.first?["name"]?.stringValue, "Daily life")
+        XCTAssertEqual(value["categories"]?.arrayValue?.first?["count"]?.intValue, 2)
+        XCTAssertEqual(value["tags"]?.arrayValue?.first?["tag"]?.stringValue, "verb")
     }
 
     func testLibraryWordsNullArgsMeanDefaults() async {

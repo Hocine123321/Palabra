@@ -4,8 +4,8 @@ import SwiftData
 enum ChatLimits {
     static let maxTurns = 200
     static let maxTextLength = 8_000
-    /// A stored capability result (what the AI saw).
-    static let maxResultLength = 3_000
+    /// A stored capability result (what the AI saw): room for about 150 words of a compact `library.words` page.
+    static let maxResultLength = 16_000
     static let maxCallsPerReply = 5
     static let maxRoundsPerMessage = 4
     /// Seconds of the app's own waiting before a reply is given up on; and when the screen starts saying it is slow.

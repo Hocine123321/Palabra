@@ -39,7 +39,7 @@ final class ChatRepositoryTests: XCTestCase {
         XCTAssertEqual(stored.count, ChatLimits.maxTurns)
         XCTAssertEqual(stored.first?.text, "m5")
 
-        let action = ChatAction(capability: "x", argsJSON: "{}", summary: "s", isWrite: false, state: .applied, result: String(repeating: "r", count: 9_000))
+        let action = ChatAction(capability: "x", argsJSON: "{}", summary: "s", isWrite: false, state: .applied, result: String(repeating: "r", count: ChatLimits.maxResultLength + 3_000))
         repo.save(id: c.id, turns: [ChatTurn(role: .assistant, text: String(repeating: "t", count: 20_000), actions: [action])], title: nil, now: t0)
         let capped = repo.conversation(id: c.id)?.turns.first
         XCTAssertEqual(capped?.text.count, ChatLimits.maxTextLength)

@@ -102,8 +102,9 @@ private func libraryCapabilities(words: MainActorBox<WordRepository>) -> [Capabi
             "offset": .string("optional integer >= 0, default 0"),
             "category": .string("optional section name to filter by (case-insensitive)"),
             "tag": .string("optional tag to filter by (case-insensitive)"),
+            "compact": .string("optional boolean, default false: only {id, spanish, translation, category, tags}, which fits about three times more words in one reply"),
         ]),
-        returnsSummary: "array of {id, key, spanish, translation, partOfSpeech, category (string or null), tags, createdAt (ISO-8601)}",
+        returnsSummary: "array of {id, key, spanish, translation, partOfSpeech, category (string or null), tags, createdAt (ISO-8601)}; page through a big library with limit and offset",
         handler: { args, _ in
             guard case .success(let object) = argsObject(args) else { return .failure(.badArgs("arguments must be an object")) }
             let limit: Int
@@ -118,6 +119,7 @@ private func libraryCapabilities(words: MainActorBox<WordRepository>) -> [Capabi
             }
             let category = object["category"]?.stringValue?.lowercased()
             let tag = object["tag"]?.stringValue?.lowercased()
+            let compact = object["compact"]?.boolValue ?? false
             let items: [JSONValue] = await MainActor.run {
                 let formatter = ISO8601DateFormatter()
                 let filtered = words.value.allWords()
@@ -127,7 +129,11 @@ private func libraryCapabilities(words: MainActorBox<WordRepository>) -> [Capabi
                         return true
                     }
                     .sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.key < $1.key }
-                return filtered.dropFirst(offset).prefix(limit).map { JSONValue.object(wordItem($0, formatter: formatter)) }
+                return filtered.dropFirst(offset).prefix(limit).map { word in
+                    var item = wordItem(word, formatter: formatter)
+                    if compact { item = item.filter { ["id", "spanish", "translation", "category", "tags"].contains($0.key) } }
+                    return JSONValue.object(item)
+                }
             }
             return .success(.array(items))
         }
@@ -170,7 +176,37 @@ private func libraryCapabilities(words: MainActorBox<WordRepository>) -> [Capabi
             return .success(.object(found))
         }
     )
-    return [list, single]
+    let overview = Capability(
+        name: "library.overview",
+        kind: .read,
+        summary: "How big the library is and how it is organized: the number of words, the sections with their counts and the most used tags. Read it before paging through library.words.",
+        argsSchema: .object([:]),
+        returnsSummary: "{total, uncategorized, categories: [{name, count}], tags: [{tag, count}] (the 30 most used)}",
+        handler: { _, _ in
+            let value: JSONValue = await MainActor.run {
+                let all = words.value.allWords()
+                var categories: [String: Int] = [:]
+                var tags: [String: Int] = [:]
+                var uncategorized = 0
+                for word in all {
+                    if let category = word.category, !category.isEmpty { categories[category, default: 0] += 1 } else { uncategorized += 1 }
+                    for tag in word.tags { tags[tag, default: 0] += 1 }
+                }
+                func ranked(_ counts: [String: Int], limit: Int, label: String) -> JSONValue {
+                    .array(counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(limit)
+                        .map { JSONValue.object([label: .string($0.key), "count": .number(Double($0.value))]) })
+                }
+                return .object([
+                    "total": .number(Double(all.count)),
+                    "uncategorized": .number(Double(uncategorized)),
+                    "categories": ranked(categories, limit: 100, label: "name"),
+                    "tags": ranked(tags, limit: 30, label: "tag"),
+                ])
+            }
+            return .success(value)
+        }
+    )
+    return [list, single, overview]
 }
 
 // MARK: - stats.*
@@ -393,7 +429,7 @@ private func aiCapabilities(gateway: AIGateway, limiter: AIUsageLimiter) -> [Cap
 
 // MARK: - review.*
 
-private let maxReviewWordsPerCall = 50
+private let maxReviewWordsPerCall = 100
 
 private func reviewCapabilities(words: MainActorBox<WordRepository>, review: MainActorBox<ReviewRepository>, now: @escaping @Sendable () -> Date) -> [Capability] {
     let flag = Capability(
@@ -401,24 +437,24 @@ private func reviewCapabilities(words: MainActorBox<WordRepository>, review: Mai
         kind: .write,
         summary: "Flags saved words the user struggles with. They get a highlight on their detail page and appear in the Need Review list. Only the user can clear them.",
         argsSchema: .object([
-            "words": .string("array of 1-50 {id or key (from library.words), score (optional 0-1 weakness, default 0.5), note (optional, <= 200 chars: why)}"),
+            "words": .string("array of 1-\(maxReviewWordsPerCall) {id or key (from library.words), score (optional 0-1 weakness, default 0.5), note (optional, <= 200 chars: why)}, e.g. [{\"key\":\"casa\",\"score\":0.8}]"),
         ]),
         returnsSummary: "{flagged: number of words flagged, unresolved: [ids or keys that are not in the library]}",
         dryRunValue: .object(["flagged": .number(0), "unresolved": .array([])]),
         describe: { args in
-            let count = args["words"]?.arrayValue?.count ?? 0
+            let count = CapabilityArguments.list(args.objectValue ?? [:], names: ["words", "items", "list"]).count
             return "Flag \(count) word\(count == 1 ? "" : "s") as needing review"
         },
         handler: { args, session in
             guard case .success(let object) = argsObject(args) else { return .failure(.badArgs("arguments must be an object")) }
-            guard let items = object["words"]?.arrayValue, !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array")) }
-            guard items.count <= maxReviewWordsPerCall else { return .failure(.badArgs("at most \(maxReviewWordsPerCall) words per call")) }
+            let items = CapabilityArguments.list(object, names: ["words", "items", "list", "entries"])
+            guard !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array, e.g. {\"words\":[{\"key\":\"casa\"}]}")) }
+            guard items.count <= maxReviewWordsPerCall else { return .failure(.badArgs("at most \(maxReviewWordsPerCall) words per call; send the rest in another call")) }
             struct Request: Sendable { var id: UUID?; var key: String?; var label: String; var score: Double; var note: String }
             var requests: [Request] = []
             for item in items {
-                guard let entry = item.objectValue else { return .failure(.badArgs("each word must be an object")) }
-                let idString = entry["id"]?.stringValue
-                let key = entry["key"]?.stringValue
+                guard let entry = item.objectValue ?? item.stringValue.map({ ["key": JSONValue.string($0)] }) else { return .failure(.badArgs("each word must be an object")) }
+                let (idString, key) = CapabilityArguments.reference(entry)
                 guard idString != nil || key != nil else { return .failure(.badArgs("each word needs an id or a key")) }
                 var uuid: UUID?
                 if let idString {
@@ -495,8 +531,9 @@ private func reviewCapabilities(words: MainActorBox<WordRepository>, review: Mai
 
 // MARK: - words.* (pack)
 
-private let maxWordsAddedPerCall = 20
-private let maxWordsPlacedPerCall = 50
+private let maxWordsAddedPerCall = 100
+private let maxWordsPlacedPerCall = 200
+private let addNames = ["words", "word", "items", "list", "terms", "vocabulary"]
 
 private func wordsPackCapabilities(
     words: MainActorBox<WordRepository>,
@@ -508,21 +545,22 @@ private func wordsPackCapabilities(
         kind: .write,
         summary: "Adds new Spanish words to the user's library. Each word is queued and explained by the AI in the background (examples, meaning, forms), so it appears in the library shortly after. Words already saved or already queued are skipped.",
         argsSchema: .object([
-            "words": .string("array of 1-20 Spanish words or short phrases (each 1-80 characters)"),
+            "words": .string("JSON array of 1-\(maxWordsAddedPerCall) Spanish words or short phrases (each 1-80 characters), e.g. [\"casa\",\"echar de menos\"]"),
         ]),
         returnsSummary: "{queued: number queued for generation, alreadyInLibrary: [words], alreadyQueued: [words]}",
         dryRunValue: .object(["queued": .number(0), "alreadyInLibrary": .array([]), "alreadyQueued": .array([])]),
         describe: { args in
-            let list = (args["words"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(8).joined(separator: ", ")
+            let list = (CapabilityArguments.words(CapabilityArguments.list(args.objectValue ?? [:], names: addNames)) ?? []).prefix(8).joined(separator: ", ")
             return "Add words: \(list)"
         },
         handler: { args, _ in
             guard case .success(let object) = argsObject(args) else { return .failure(.badArgs("arguments must be an object")) }
-            guard let items = object["words"]?.arrayValue, !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array")) }
-            guard items.count <= maxWordsAddedPerCall else { return .failure(.badArgs("at most \(maxWordsAddedPerCall) words per call")) }
+            let items = CapabilityArguments.list(object, names: addNames)
+            guard !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array, e.g. {\"words\":[\"casa\",\"perro\"]}")) }
+            guard items.count <= maxWordsAddedPerCall else { return .failure(.badArgs("at most \(maxWordsAddedPerCall) words per call; send the rest in another call")) }
+            guard let texts = CapabilityArguments.words(items) else { return .failure(.badArgs("each word must be a string")) }
             var cleaned: [String] = []
-            for item in items {
-                guard let raw = item.stringValue else { return .failure(.badArgs("each word must be a string")) }
+            for raw in texts {
                 let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !word.isEmpty, word.count <= 80 else { return .failure(.badArgs("each word must be 1-80 characters")) }
                 cleaned.append(word)
@@ -559,25 +597,25 @@ private func wordsPackCapabilities(
         kind: .write,
         summary: "Sets the section (category) and/or tags of saved words. A category or tags you pass replace the old ones; leave one out to keep it.",
         argsSchema: .object([
-            "words": .string("array of 1-50 {id or key (from library.words), category (optional, <= 32 chars), tags (optional array of up to 6 short tags)}"),
+            "words": .string("array of 1-\(maxWordsPlacedPerCall) {id or key (from library.words), category (optional, <= 32 chars), tags (optional array of up to 6 short tags)}, e.g. [{\"key\":\"casa\",\"category\":\"Home\"}]"),
         ]),
         returnsSummary: "{updated: number of words changed, unresolved: [ids or keys that are not in the library]}",
         dryRunValue: .object(["updated": .number(0), "unresolved": .array([])]),
         describe: { args in
-            let items = args["words"]?.arrayValue ?? []
+            let items = CapabilityArguments.list(args.objectValue ?? [:], names: ["words", "items", "list", "entries"])
             let categories = Array(Set(items.compactMap { $0["category"]?.stringValue })).sorted().prefix(4).joined(separator: ", ")
             return "Organize \(items.count) word\(items.count == 1 ? "" : "s")" + (categories.isEmpty ? "" : " into: \(categories)")
         },
         handler: { args, _ in
             guard case .success(let object) = argsObject(args) else { return .failure(.badArgs("arguments must be an object")) }
-            guard let items = object["words"]?.arrayValue, !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array")) }
-            guard items.count <= maxWordsPlacedPerCall else { return .failure(.badArgs("at most \(maxWordsPlacedPerCall) words per call")) }
+            let items = CapabilityArguments.list(object, names: ["words", "items", "list", "entries"])
+            guard !items.isEmpty else { return .failure(.badArgs("words must be a non-empty array, e.g. {\"words\":[{\"key\":\"casa\",\"category\":\"Home\"}]}")) }
+            guard items.count <= maxWordsPlacedPerCall else { return .failure(.badArgs("at most \(maxWordsPlacedPerCall) words per call; send the rest in another call")) }
             struct Request: Sendable { var id: UUID?; var key: String?; var label: String; var category: String?; var tags: [String]? }
             var requests: [Request] = []
             for item in items {
                 guard let entry = item.objectValue else { return .failure(.badArgs("each word must be an object")) }
-                let idString = entry["id"]?.stringValue
-                let key = entry["key"]?.stringValue
+                let (idString, key) = CapabilityArguments.reference(entry)
                 guard idString != nil || key != nil else { return .failure(.badArgs("each word needs an id or a key")) }
                 var uuid: UUID?
                 if let idString {
@@ -633,7 +671,8 @@ private func wordsPackCapabilities(
 
 // MARK: - study.* (pack)
 
-private let maxCardsPerCall = 30
+private let maxCardsPerCall = 100
+private let cardNames = ["cards", "items", "flashcards", "list"]
 
 private func studyPackCapabilities(cards: MainActorBox<CardRepository>, now: @escaping @Sendable () -> Date) -> [Capability] {
     let decks = Capability(
@@ -668,13 +707,13 @@ private func studyPackCapabilities(cards: MainActorBox<CardRepository>, now: @es
         summary: "Adds flashcards (front and back) to one of the user's own decks, creating the deck when it does not exist. Cards already in the deck are skipped. Cannot change the Vocabulary deck.",
         argsSchema: .object([
             "deck": .string("deck name (1-60 characters); matched ignoring case"),
-            "cards": .string("array of 1-30 {front, back} (each <= 300 characters)"),
+            "cards": .string("array of 1-\(maxCardsPerCall) {front, back} (each <= 300 characters), e.g. [{\"front\":\"la casa\",\"back\":\"the house\"}]"),
             "create": .string("optional boolean, default true: create the deck when it is missing"),
         ]),
         returnsSummary: "{deck: name, added: number of new cards, created: whether the deck was just created}",
         dryRunValue: .object(["deck": .string(""), "added": .number(0), "created": .bool(false)]),
         describe: { args in
-            let count = args["cards"]?.arrayValue?.count ?? 0
+            let count = CapabilityArguments.list(args.objectValue ?? [:], names: cardNames).count
             return "Add \(count) card\(count == 1 ? "" : "s") to the deck \"\(args["deck"]?.stringValue ?? "")\""
         },
         handler: { args, _ in
@@ -682,11 +721,12 @@ private func studyPackCapabilities(cards: MainActorBox<CardRepository>, now: @es
             guard let rawName = object["deck"]?.stringValue else { return .failure(.badArgs("deck is required")) }
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 60 else { return .failure(.badArgs("deck must be 1-60 characters")) }
-            guard let items = object["cards"]?.arrayValue, !items.isEmpty else { return .failure(.badArgs("cards must be a non-empty array")) }
-            guard items.count <= maxCardsPerCall else { return .failure(.badArgs("at most \(maxCardsPerCall) cards per call")) }
+            let items = CapabilityArguments.list(object, names: cardNames)
+            guard !items.isEmpty else { return .failure(.badArgs("cards must be a non-empty array, e.g. {\"deck\":\"Food\",\"cards\":[{\"front\":\"la casa\",\"back\":\"the house\"}]}")) }
+            guard items.count <= maxCardsPerCall else { return .failure(.badArgs("at most \(maxCardsPerCall) cards per call; send the rest in another call")) }
             var drafts: [CardDraft] = []
             for item in items {
-                guard let entry = item.objectValue, let front = entry["front"]?.stringValue, let back = entry["back"]?.stringValue else {
+                guard let entry = item.objectValue, let (front, back) = CapabilityArguments.cardSides(entry) else {
                     return .failure(.badArgs("each card needs a front and a back"))
                 }
                 drafts.append(CardDraft(front: String(front.prefix(300)), back: String(back.prefix(300))))

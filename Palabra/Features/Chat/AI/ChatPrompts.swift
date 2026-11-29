@@ -3,7 +3,7 @@ import Foundation
 enum ChatPrompts {
     /// Action lines of the transcript start with this; the stub AI relies on it too.
     static let actionLinePrefix = "  ["
-    static let transcriptBudget = 24_000
+    static let transcriptBudget = 48_000
 
     static func systemInstruction(manual: String, language: SupportedLanguage, linkedWord: (id: UUID, title: String)?, settings: AssistantSettings = .default, autoApplies: Bool = false, hasPhoto: Bool = false, hasPhotoText: Bool = false) -> String {
         var text = """
@@ -21,7 +21,9 @@ enum ChatPrompts {
 
         Rules:
         - Read capabilities run immediately and you then receive their results to continue. \(autoApplies ? "Write capabilities are applied immediately too, without asking the user, so only propose a write when the request is explicit and unambiguous." : "Write capabilities are first shown to the user, who approves or declines; you receive the outcome afterwards.")
-        - Never invent ids, keys or data. Read first (library.words, study.decks, review.list) to get what you need.
+        - Never invent ids, keys or data. Read first (library.overview, library.words, study.decks, review.list) to get what you need.
+        - Lists are JSON arrays, never one comma-separated string: {"capability":"words.add","args":{"words":["casa","perro"]}}. Each call takes up to 100 items (words.place up to 200); for more, make several calls or send the rest in your next reply.
+        - To read many words use library.words with "compact":true and page with "offset". If a result says it was cut ("shown" of "total"), ask for the rest before you answer about the whole library.
         - Only propose a write when the user asked for it or clearly agreed. Prefer one call with several items over many calls. At most \(ChatLimits.maxCallsPerReply) calls per reply.
         - Before the marker, say in plain words what you are about to do. Never show the JSON or capability names to the user.
         - When results arrive, summarize what happened, including anything that failed or was skipped. Do not repeat a call that failed with notGranted or unknown.
