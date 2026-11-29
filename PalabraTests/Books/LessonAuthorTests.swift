@@ -168,6 +168,16 @@ private extension Result {
         XCTAssertFalse(partCalls.contains { $0.prompt.contains("Paragraph 1 ") && $0.prompt.contains("Paragraph 6 ") })
     }
 
+    func testAnUnreadableReplyToALongSourceIsAlsoRetriedInParts() async throws {
+        let source = (1...6).map { "Paragraph \($0) " + String(repeating: "word ", count: 400) }.joined(separator: "\n\n")
+        let mock = MockAIClient()
+        mock.generateJSONScript = [.success("not json"), .success("still not json")]
+        mock.generateJSONResult = .success(reply())
+        let result = await LessonAuthor(ai: mock)
+            .format(rawText: source, bookTitle: "History", language: "en", instruction: nil, takenLessonIDs: [], apiKey: "k", model: model)
+        XCTAssertGreaterThan(try result.get().lesson.pages.count, 1)
+    }
+
     func testAShortSourceThatIsTruncatedFailsInsteadOfSplitting() async {
         let mock = MockAIClient()
         mock.generateJSONResult = .failure(.truncated)

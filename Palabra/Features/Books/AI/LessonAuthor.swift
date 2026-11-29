@@ -70,8 +70,16 @@ struct LessonAuthor {
             prompt: LessonPrompts.formatPrompt(rawText: rawText, instruction: instruction),
             system: system, rawText: rawText, previous: nil, taken: takenLessonIDs, apiKey: apiKey, model: model
         )
-        guard case .failure(.ai(.truncated)) = whole, rawText.count > Self.minPartLength else { return whole }
+        guard Self.partsMayHelp(whole), rawText.count > Self.minPartLength else { return whole }
         return await formatInParts(rawText: rawText, system: system, instruction: instruction, taken: takenLessonIDs, apiKey: apiKey, model: model)
+    }
+
+    /// A reply cut off, or one that came back unreadable (a cut-off reply is not always flagged as one), is usually too big for one answer.
+    private static func partsMayHelp(_ result: Result<LessonDraft, LessonAuthorError>) -> Bool {
+        switch result {
+        case .failure(.ai(.truncated)), .failure(.malformed): return true
+        default: return false
+        }
     }
 
     /// Formats each part on its own (halving a part the model still cannot finish) and joins the lessons into one.
@@ -90,7 +98,7 @@ struct LessonAuthor {
             case .success(let draft):
                 lessons.append(draft.lesson)
                 index += 1
-            case .failure(.ai(.truncated)) where part.count > Self.minPartLength:
+            case .failure where Self.partsMayHelp(result) && part.count > Self.minPartLength:
                 let halves = LessonChunker.split(part, maxLength: max(Self.minPartLength, part.count / 2))
                 guard halves.count > 1 else { return result }
                 parts.replaceSubrange(index...index, with: halves)

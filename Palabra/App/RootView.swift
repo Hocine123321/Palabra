@@ -69,6 +69,8 @@ struct RootView: View {
         }
         // Reviewing happens in Study, on the Spanish tab; coming back to any tab refreshes the count.
         .onChange(of: environment.router.tab) { _, _ in refreshDueBadge() }
+        // Study is a screen of the Spanish stack now: leaving it (or any screen) refreshes the count shown on its card and the tab.
+        .onChange(of: environment.router.path) { _, _ in refreshDueBadge() }
         // Picks up anything queued offline: once on launch, and again every
         // time the app returns to the foreground (a drain already in
         // progress, or an empty queue, makes this a no-op).

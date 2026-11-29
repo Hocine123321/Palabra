@@ -150,11 +150,12 @@ final class LibraryOrganizer {
         case .failure(let error):
             if error == .cancelled || Task.isCancelled { return .failure(.cancelled) }
             guard error.isRetryable else { return .failure(error) }
-            if batch.count > 1, Self.splitHelps(error) {
+            // Each split counts as an attempt, so a service that fails every call is given up on after a few levels, not after one call per word.
+            if batch.count > 1, Self.splitHelps(error), failures + 1 < Self.maxAttempts {
                 let middle = batch.count / 2
-                let first = await organize(Array(batch[..<middle]), known: known, job: job, failures: failures, skippedRetried: skippedRetried)
+                let first = await organize(Array(batch[..<middle]), known: known, job: job, failures: failures + 1, skippedRetried: skippedRetried)
                 guard case .success(var placements) = first else { return first }
-                let second = await organize(Array(batch[middle...]), known: Self.merged(known, placements), job: job, failures: failures, skippedRetried: skippedRetried)
+                let second = await organize(Array(batch[middle...]), known: Self.merged(known, placements), job: job, failures: failures + 1, skippedRetried: skippedRetried)
                 guard case .success(let rest) = second else { return second }
                 placements.merge(rest) { _, new in new }
                 return .success(placements)
