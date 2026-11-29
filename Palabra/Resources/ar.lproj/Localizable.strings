@@ -139,7 +139,7 @@
 "What to organize" = "ما الذي يُنظَّم";
 "Organize Now" = "نظّم الآن";
 "Add your API key and choose a model in Settings first." = "أضف مفتاح API واختر نموذجًا من الإعدادات أولًا.";
-"Nothing changes in your library until this finishes." = "لن يتغير شيء في مكتبتك حتى ينتهي هذا.";
+"Each group of words is saved as soon as it is done. If you stop, start again with “Only not organized yet” to carry on." = "تُحفظ كل مجموعة من الكلمات فور اكتمالها. إذا أوقفت العملية فابدأ من جديد واختر «غير المنظّمة بعد فقط» لتكملها.";
 "Done" = "تم";
 "Stop" = "إيقاف";
 "Group Library into Sections" = "تجميع المكتبة في أقسام";
@@ -1121,3 +1121,7 @@
 "Bold" = "غامق";
 "Hide when recalling" = "إخفاء عند التذكر";
 "Show again" = "إظهار مجددًا";
+"Planning sections…" = "جارٍ تخطيط الأقسام…";
+"A big library gets one list of sections first, so every group of words is sorted the same way." = "تحصل المكتبة الكبيرة على قائمة أقسام واحدة أولًا، فتُصنَّف كل مجموعة من الكلمات بالطريقة نفسها.";
+"Stopped part way" = "توقفت في المنتصف";
+"Organized %lld of %lld words. They are saved; the rest are not organized yet." = "تم تنظيم %lld من %lld كلمة. هذه الكلمات محفوظة، أما الباقي فلم يُنظَّم بعد.";

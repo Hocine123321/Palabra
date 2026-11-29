@@ -10,6 +10,7 @@ Words saved before this fix are re-clamped on the next regenerate; the layout fi
 
 ## Organizing the library
 - **Re-organize Library** (main screen "..." menu): AI groups words into sections and gives each 1 to 6 tags. Scope: all words, or only the ones not organized yet.
+- **Big libraries**: batches of 60 words. Over 120 words a section plan (names only, from a spread-out sample) is asked for first so every batch uses the same sections. A batch the AI cannot finish (cut off, unreadable, too slow) is asked again as two halves; hiccups are retried after a pause; skipped words get one more try before falling back to "Other". Every batch is saved when it is done; a run that stops late shows "Stopped part way" with Continue (= "only not organized yet"). A run over all words clears the old sections when its first batch returns.
 - **New words** are placed automatically (one small extra request) if "Organize New Words Automatically" is on.
 - **Library view**: collapsible sections (grid or list inside each), tag filter strip, `Search words or #tags`.
 - **Settings** (Library > Organization, or "..." > Organization Settings): group into sections on/off, tags in list on/off, section order, auto-organize, number of sections (broad/balanced/detailed), tags per word, your own instructions, remove all sections and tags.

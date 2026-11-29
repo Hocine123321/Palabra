@@ -194,7 +194,7 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 ## Library organization
 
 - Each `Word` has an optional `category` (one section) and `tagsData` (JSON `[String]`). `nil` category = not organized yet. Both are part of the library backup (`WordBackup`); restoring never overwrites a section or tags the word already has.
-- "Re-organize Library" (`LibraryOrganizer`) works in batches of `batchSize`, writes nothing until every batch succeeds, and sends known section names to later batches so names are reused. Words the AI omits go to "Other".
+- "Re-organize Library" (`LibraryOrganizer`) works in batches of `batchSize` (60), saves each batch as it finishes (a failure after the first keeps the earlier work: `Phase.partial`, and Continue = `.unorganizedOnly`), splits a batch the AI cannot finish in half, retries hiccups with `retryPause`, plans sections first from a sample over `planThreshold` words, and sends known section names to later batches so names are reused. Words the AI omits go to "Other" after one more try.
 - New words are placed by `AppEnvironment.requestOrganizationIfConfigured` (respects `OrganizerSettings.autoOrganizeNewWords`). Regenerating a word keeps its placement.
 - Search matches word, translation, section and tags; `#tag` searches tags only.
 

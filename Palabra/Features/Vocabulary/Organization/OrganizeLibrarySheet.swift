@@ -18,10 +18,14 @@ struct OrganizeLibrarySheet: View {
                     switch organizer.phase {
                     case .idle:
                         intro
+                    case .planning:
+                        planning
                     case .running(let done, let total):
                         progress(done: done, total: total)
                     case .finished(let organized, let sections):
                         finished(organized: organized, sections: sections)
+                    case .partial(let organized, let total, let error):
+                        partial(organized: organized, total: total, error: error)
                     case .failed(let error):
                         ErrorBanner(
                             message: LocalizedStringKey(error.userMessage),
@@ -116,8 +120,36 @@ struct OrganizeLibrarySheet: View {
                 .tint(Theme.accent)
             Text("Organizing… \(done) of \(total)")
                 .foregroundStyle(Theme.ink)
-            Text("Nothing changes in your library until this finishes.")
+            Text("Each group of words is saved as soon as it is done. If you stop, start again with “Only not organized yet” to carry on.")
                 .font(.footnote).foregroundStyle(Theme.inkSecondary)
+        }
+    }
+
+    private var planning: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            ProgressView().tint(Theme.accent)
+            Text("Planning sections…")
+                .foregroundStyle(Theme.ink)
+            Text("A big library gets one list of sections first, so every group of words is sorted the same way.")
+                .font(.footnote).foregroundStyle(Theme.inkSecondary)
+        }
+    }
+
+    /// The run stopped after some groups were saved: what is done stays, and "Continue" does the rest.
+    private func partial(organized: Int, total: Int, error: AIError) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Label("Stopped part way", systemImage: "exclamationmark.circle.fill")
+                .font(Theme.Font.title).foregroundStyle(Theme.accentDeep)
+            Text("Organized \(organized) of \(total) words. They are saved; the rest are not organized yet.")
+                .foregroundStyle(Theme.ink)
+            Text(LocalizedStringKey(error.userMessage))
+                .font(.footnote).foregroundStyle(Theme.inkSecondary)
+            Button("Continue") { organizer.start(scope: .unorganizedOnly, environment: environment) }
+                .buttonStyle(.primary)
+                .accessibilityIdentifier("organizeContinueButton")
+            Button("Close") { organizer.dismissResult(); dismiss() }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
         }
     }
 

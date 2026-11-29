@@ -23,10 +23,12 @@ Every call goes through `CapabilityRegistry.call` like artifacts do; the chat's 
 
 | Name | Class | What |
 |---|---|---|
-| `words.add` | write | queue 1–20 words for AI generation (skips words already saved or queued); starts the queue |
-| `words.place` | write | set category and/or tags of 1–50 words (names cleaned, merged onto known sections) |
+| `words.add` | write | queue 1–100 words for AI generation (skips words already saved or queued); starts the queue |
+| `words.place` | write | set category and/or tags of 1–200 words (names cleaned, merged onto known sections) |
 | `study.decks` | read | decks with total/due/new counts |
-| `study.addCards` | write | add 1–30 cards to a user deck by name, creating it when missing; never the Vocabulary deck; skips duplicates |
+| `study.addCards` | write | add 1–100 cards to a user deck by name, creating it when missing; never the Vocabulary deck; skips duplicates |
+
+`library.overview` (read) gives the word count, sections and top tags; `library.words` takes `compact: true` (id, spanish, translation, category, tags) and pages with `offset`. List arguments are read leniently (`CapabilityArguments`): a comma-separated string, a JSON string, a single `{word}`, `{question, answer}` cards and similar shapes all work, so a model that bends the schema does not end in "bad arguments".
 
 A capability's optional `describe` closure writes the confirmation line ("Add words: a, b"). Artifacts can request these capabilities too (writes need approval; specs can bind `study.decks`).
 
@@ -46,7 +48,7 @@ Settings → Assistant (`AssistantSettingsView`, `AssistantSettings`):
 
 ## Storage
 
-`ChatConversation` (SwiftData, append-only property names): `id`, `title`, `wordID?`, `turnsData` (JSON `[ChatTurn]`, tolerant decoding), timestamps. Newest 200 turns, text ≤ 8,000, stored results ≤ 3,000 characters. `ChatTurn.actions` hold each call's state (`pending`, `applied`, `declined`, `failed`), its arguments and result.
+`ChatConversation` (SwiftData, append-only property names): `id`, `title`, `wordID?`, `turnsData` (JSON `[ChatTurn]`, tolerant decoding), timestamps. Newest 200 turns, text ≤ 8,000, stored results ≤ 16,000 characters (`ChatResultClipper` cuts a list at an item and reports `shown`/`total`, so the assistant knows to ask for the rest). `ChatTurn.actions` hold each call's state (`pending`, `applied`, `declined`, `failed`), its arguments and result.
 
 ## Structure
 

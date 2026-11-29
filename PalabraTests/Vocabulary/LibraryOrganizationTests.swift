@@ -201,9 +201,11 @@ final class LibraryOrganizationTests: XCTestCase {
         let w = add(env, "gato")
         env.repository.updatePlacement(id: w.id, category: "Keep", tags: ["old"])
         client.organizeWordsResult = .failure(.rateLimited)
+        env.organizer.retryPause = 0
         env.organizer.start(scope: .all, environment: env)
         await waitUntilDone(env.organizer)
         XCTAssertEqual(env.organizer.phase, .failed(.rateLimited))
+        XCTAssertEqual(client.organizeCalls.count, LibraryOrganizer.maxAttempts, "a hiccup is retried before the run gives up")
         XCTAssertEqual(env.repository.find(key: "gato")?.category, "Keep")
         XCTAssertEqual(env.repository.find(key: "gato")?.tags, ["old"])
     }
@@ -235,6 +237,117 @@ final class LibraryOrganizationTests: XCTestCase {
         XCTAssertEqual(client.organizeCalls.count, 2)
         XCTAssertEqual(client.organizeCalls[0].words.count, LibraryOrganizer.batchSize)
         XCTAssertEqual(client.organizeCalls[1].words.count, 5)
+    }
+
+    private func entries(for words: [String], category: String = "Things") -> OrganizerBatchResult {
+        OrganizerBatchResult(entries: words.map { .init(word: $0, category: category, tags: ["t"]) })
+    }
+
+    func testACutOffBatchIsAskedAgainAsTwoHalves() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        let names = (0..<4).map { "palabra\($0)" }
+        names.forEach { add(env, $0) }
+        client.organizeScript = [.failure(.truncated), .success(entries(for: Array(names[..<2]))), .success(entries(for: Array(names[2...])))]
+        env.organizer.retryPause = 0
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(env.organizer.phase, .finished(organized: 4, sections: 1))
+        XCTAssertEqual(client.organizeCalls.map { $0.words.count }, [4, 2, 2])
+        XCTAssertEqual(env.repository.find(key: "palabra3")?.category, "Things")
+    }
+
+    func testAHiccupIsRetriedAndThenSucceeds() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        add(env, "gato")
+        client.organizeScript = [.failure(.serverError(503)), .success(entries(for: ["gato"], category: "Animals"))]
+        env.organizer.retryPause = 0
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(env.organizer.phase, .finished(organized: 1, sections: 1))
+        XCTAssertEqual(client.organizeCalls.count, 2)
+    }
+
+    func testAnUnretryableFailureStopsAtOnce() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        add(env, "gato")
+        client.organizeWordsResult = .failure(.quotaExhausted)
+        env.organizer.retryPause = 0
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(env.organizer.phase, .failed(.quotaExhausted))
+        XCTAssertEqual(client.organizeCalls.count, 1)
+    }
+
+    func testWordsTheAISkippedAreAskedForOnceMoreBeforeFallingBackToOther() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        add(env, "gato"); add(env, "perro")
+        client.organizeScript = [.success(entries(for: ["gato"], category: "Animals")), .success(entries(for: ["perro"], category: "Animals"))]
+        env.organizer.retryPause = 0
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(client.organizeCalls.count, 2)
+        XCTAssertEqual(client.organizeCalls[1].words.map(\.word), ["perro"])
+        XCTAssertEqual(env.repository.find(key: "perro")?.category, "Animals")
+    }
+
+    func testALateFailureKeepsTheBatchesAlreadyDoneAndContinueFinishesTheRest() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        let names = (0..<(LibraryOrganizer.batchSize + 3)).map { "palabra\($0)" }
+        names.forEach { add(env, $0) }
+        let firstBatch = env.repository.allWords().prefix(LibraryOrganizer.batchSize).map(\.spanish)
+        client.organizeScript = [.success(entries(for: Array(firstBatch), category: "Done"))]
+        client.organizeWordsResult = .failure(.rateLimited)
+        env.organizer.retryPause = 0
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(env.organizer.phase, .partial(organized: LibraryOrganizer.batchSize, total: names.count, error: .rateLimited))
+        XCTAssertEqual(env.repository.allWords().filter { $0.category == "Done" }.count, LibraryOrganizer.batchSize)
+        XCTAssertEqual(env.repository.allWords().filter { $0.category == nil }.count, 3)
+
+        client.organizeWordsResult = .success(OrganizerBatchResult(entries: env.repository.allWords().filter { $0.category == nil }.map { .init(word: $0.spanish, category: "Rest", tags: ["t"]) }))
+        env.organizer.dismissResult()
+        env.organizer.start(scope: .unorganizedOnly, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(env.organizer.phase, .finished(organized: 3, sections: 2))
+    }
+
+    func testABigLibraryGetsASectionPlanThatEveryBatchReuses() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        for i in 0..<LibraryOrganizer.planThreshold { add(env, "palabra\(i)") }
+        client.generateJSONResult = .success(#"{"sections":["food","Travel","travel","Other"]}"#)
+        client.organizeWordsResult = .success(OrganizerBatchResult(entries: []))
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertEqual(client.generateJSONCalls.count, 1)
+        XCTAssertTrue(client.generateJSONCalls[0].prompt.contains("\(LibraryOrganizer.planThreshold) words"))
+        XCTAssertEqual(client.organizeCalls.first?.existing, ["Food", "Travel", "Other"])
+    }
+
+    func testASmallLibraryNeedsNoPlan() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        add(env, "gato")
+        client.organizeWordsResult = .success(entries(for: ["gato"]))
+        env.organizer.start(scope: .all, environment: env)
+        await waitUntilDone(env.organizer)
+        XCTAssertTrue(client.generateJSONCalls.isEmpty)
+    }
+
+    func testPlanParsingCleansDedupesAndIgnoresGarbage() {
+        XCTAssertEqual(LibraryOrganizerPrompts.parsePlan(#"{"sections":["  home ","Home","Work"]}"#), ["Home", "Work"])
+        XCTAssertEqual(LibraryOrganizerPrompts.parsePlan("not json"), [])
+    }
+
+    func testSampleSpreadsEvenlyAndKeepsSmallListsWhole() {
+        let words = (0..<10).map { _ in Word(spanish: "x", key: "x", searchKey: "x", content: content("x"), rawJSON: Data()) }
+        XCTAssertEqual(LibraryOrganizer.sample(words, count: 20).count, 10)
+        XCTAssertEqual(LibraryOrganizer.sample(words, count: 5).count, 5)
     }
 
     func testMissingKeyFailsImmediately() async {

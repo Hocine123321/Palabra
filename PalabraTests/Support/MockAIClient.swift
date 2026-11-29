@@ -15,6 +15,8 @@ final class MockAIClient: AIClient, @unchecked Sendable {
     var synthesizeSpeechResult: Result<Data, AIError> = .failure(.malformedResponse)
     var generateJSONResult: Result<String, AIError> = .success("{}")
     var organizeWordsResult: Result<OrganizerBatchResult, AIError> = .success(OrganizerBatchResult(entries: []))
+    /// When non-empty, `organizeWords` consumes these in order before falling back to `organizeWordsResult`.
+    var organizeScript: [Result<OrganizerBatchResult, AIError>] = []
     private(set) var organizeCalls: [(words: [OrganizerWordInput], existing: [String])] = []
 
     func listModels(apiKey: String) async -> Result<[AIModel], AIError> { listModelsResult }
@@ -43,6 +45,7 @@ final class MockAIClient: AIClient, @unchecked Sendable {
     }
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError> {
         organizeCalls.append((words, existingCategories))
+        if !organizeScript.isEmpty { return organizeScript.removeFirst() }
         return organizeWordsResult
     }
 }
