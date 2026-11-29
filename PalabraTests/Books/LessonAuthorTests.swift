@@ -138,4 +138,76 @@ final class LessonAuthorTests: XCTestCase {
 
 private extension Result {
     var failureValue: Failure? { if case .failure(let error) = self { return error }; return nil }
+
+    // MARK: Long sources
+
+    func testLessonCallsAskForMoreThanTheDefaultOutputCap() {
+        XCTAssertGreaterThan(LessonAuthor.outputTokens, 8192)
+        XCTAssertEqual(GeminiClient.structuredMaxTokens(model: model, requested: LessonAuthor.outputTokens), LessonAuthor.outputTokens)
+    }
+
+    func testATruncatedReplyIsRetriedInPartsAndJoined() async throws {
+        let paragraphs = (1...6).map { "Paragraph \($0) " + String(repeating: "word ", count: 400) }
+        let source = paragraphs.joined(separator: "\n\n")
+        let mock = MockAIClient()
+        mock.generateJSONScript = [
+            .failure(.truncated),
+            .success(reply(title: "Part one", text: "one")),
+            .success(reply(title: "Part two", text: "two")),
+            .success(reply(title: "Part three", text: "three")),
+            .success(reply(title: "Part four", text: "four"))
+        ]
+        mock.generateJSONResult = .success(reply(title: "More", text: "more"))
+        let draft = try await LessonAuthor(ai: mock)
+            .format(rawText: source, bookTitle: "History", language: "en", instruction: nil, takenLessonIDs: [], apiKey: "k", model: model).get()
+        XCTAssertEqual(draft.lesson.title, "Part one")
+        XCTAssertGreaterThanOrEqual(draft.lesson.pages.count, 2)
+        XCTAssertEqual(draft.lesson.pages.map(\.id), (1...draft.lesson.pages.count).map { "p\($0)" })
+        let partCalls = mock.generateJSONCalls.dropFirst()
+        XCTAssertTrue(partCalls.allSatisfy { $0.prompt.contains("part ") && $0.prompt.contains(" of ") })
+        XCTAssertFalse(partCalls.contains { $0.prompt.contains("Paragraph 1 ") && $0.prompt.contains("Paragraph 6 ") })
+    }
+
+    func testAShortSourceThatIsTruncatedFailsInsteadOfSplitting() async {
+        let mock = MockAIClient()
+        mock.generateJSONResult = .failure(.truncated)
+        let result = await format(mock)
+        XCTAssertEqual(result.failureValue, .ai(.truncated))
+        XCTAssertEqual(mock.generateJSONCalls.count, 1)
+    }
+}
+
+final class LessonChunkerTests: XCTestCase {
+    func testShortTextIsOnePart() {
+        XCTAssertEqual(LessonChunker.split("  hello  ", maxLength: 100), ["hello"])
+        XCTAssertEqual(LessonChunker.split("   ", maxLength: 100), [])
+    }
+
+    func testPartsBreakAtParagraphsAndStayWithinTheLimit() {
+        let text = (1...10).map { "Paragraph \($0) " + String(repeating: "x", count: 40) }.joined(separator: "\n\n")
+        let parts = LessonChunker.split(text, maxLength: 150)
+        XCTAssertGreaterThan(parts.count, 1)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= 150 })
+        XCTAssertTrue(parts.allSatisfy { $0.hasPrefix("Paragraph") })
+        let words = parts.joined(separator: " ").split(whereSeparator: \.isWhitespace)
+        XCTAssertEqual(words.count, text.split(whereSeparator: \.isWhitespace).count)
+    }
+
+    func testOneHugeLineIsCutBetweenWords() {
+        let text = Array(repeating: "alpha", count: 200).joined(separator: " ")
+        let parts = LessonChunker.split(text, maxLength: 100)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= 100 })
+        XCTAssertEqual(parts.joined(separator: " "), text)
+    }
+
+    func testMergeKeepsFirstTitleAllPagesAndTerms() {
+        let a = Lesson(id: "a", title: "A", terms: ["t": TermDefinition(term: "t", definition: "first")], pages: [LessonPage(id: "p1", title: "One", blocks: [])], transcriptionNotes: ["n"])
+        let b = Lesson(id: "b", title: "B", terms: ["t": TermDefinition(term: "t", definition: "second"), "u": TermDefinition(term: "u", definition: "u")], pages: [LessonPage(id: "p1", title: "Two", blocks: [])], transcriptionNotes: ["n", "m"])
+        let merged = LessonChunker.merge([a, b])
+        XCTAssertEqual(merged.title, "A")
+        XCTAssertEqual(merged.pages.map(\.title), ["One", "Two"])
+        XCTAssertEqual(merged.terms["t"]?.definition, "first")
+        XCTAssertNotNil(merged.terms["u"])
+        XCTAssertEqual(merged.transcriptionNotes, ["n", "m"])
+    }
 }

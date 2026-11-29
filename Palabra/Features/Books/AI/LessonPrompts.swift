@@ -55,6 +55,11 @@ enum LessonPrompts {
         return text
     }
 
+    /// Added when a long source is formatted in parts: each part comes back as its own small lesson that the app joins.
+    static func partNote(number: Int, of count: Int) -> String {
+        "This RAW TEXT is part \(number) of \(count) of one longer lesson, cut at paragraph boundaries. Format only this part, as if it were the whole lesson: the same rules and output format. Do not summarise the other parts. The title is the lesson's title as far as this part shows it."
+    }
+
     static func revisePrompt(currentJSON: String, rawText: String, instruction: String) -> String {
         """
         Change the lesson as asked and return the COMPLETE new lesson in the output format. Keep every page and block the request does not touch exactly as it is. The change is about presentation only: it never allows adding content that is not in the RAW TEXT.

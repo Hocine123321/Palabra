@@ -57,12 +57,49 @@ struct LessonAuthor {
         }
     }
 
+    /// A lesson is long JSON: the default 8K-token reply cap cuts it off, so these calls ask for more (the client never goes
+    /// above what the model can write), and a source that still does not fit is formatted in parts and joined.
+    static let outputTokens = 32_768
+    /// Parts of a long source are at most this many characters; a part that is still cut off is halved down to `minPartLength`.
+    static let partLength = 6_000
+    static let minPartLength = 1_200
+
     func format(rawText: String, bookTitle: String, language: String, instruction: String?, takenLessonIDs: Set<String>, apiKey: String, model: AIModel) async -> Result<LessonDraft, LessonAuthorError> {
-        await run(
+        let system = LessonPrompts.formatSystem(bookTitle: bookTitle, language: language)
+        let whole = await run(
             prompt: LessonPrompts.formatPrompt(rawText: rawText, instruction: instruction),
-            system: LessonPrompts.formatSystem(bookTitle: bookTitle, language: language),
-            rawText: rawText, previous: nil, taken: takenLessonIDs, apiKey: apiKey, model: model
+            system: system, rawText: rawText, previous: nil, taken: takenLessonIDs, apiKey: apiKey, model: model
         )
+        guard case .failure(.ai(.truncated)) = whole, rawText.count > Self.minPartLength else { return whole }
+        return await formatInParts(rawText: rawText, system: system, instruction: instruction, taken: takenLessonIDs, apiKey: apiKey, model: model)
+    }
+
+    /// Formats each part on its own (halving a part the model still cannot finish) and joins the lessons into one.
+    private func formatInParts(rawText: String, system: String, instruction: String?, taken: Set<String>, apiKey: String, model: AIModel) async -> Result<LessonDraft, LessonAuthorError> {
+        var parts: [String] = LessonChunker.split(rawText, maxLength: Self.partLength)
+        var lessons: [Lesson] = []
+        var index = 0
+        while index < parts.count {
+            let part = parts[index]
+            let note = "\n\n" + LessonPrompts.partNote(number: index + 1, of: parts.count)
+            let result = await run(
+                prompt: LessonPrompts.formatPrompt(rawText: part, instruction: instruction) + note,
+                system: system, rawText: part, previous: nil, taken: taken, apiKey: apiKey, model: model
+            )
+            switch result {
+            case .success(let draft):
+                lessons.append(draft.lesson)
+                index += 1
+            case .failure(.ai(.truncated)) where part.count > Self.minPartLength:
+                let halves = LessonChunker.split(part, maxLength: max(Self.minPartLength, part.count / 2))
+                guard halves.count > 1 else { return result }
+                parts.replaceSubrange(index...index, with: halves)
+            case .failure(let error):
+                return .failure(error)
+            }
+        }
+        let merged = LessonIDs.assign(LessonChunker.merge(lessons), previous: nil, takenLessonIDs: taken)
+        return .success(LessonDraft(lesson: merged, report: LessonFaithfulness.check(merged, source: rawText), problems: LessonValidator.problems(in: merged)))
     }
 
     func revise(current: Lesson, rawText: String, instruction: String, bookTitle: String, language: String, apiKey: String, model: AIModel) async -> Result<LessonDraft, LessonAuthorError> {
@@ -93,7 +130,10 @@ struct LessonAuthor {
     }
 
     private func once(prompt: String, system: String, rawText: String, previous: Lesson?, taken: Set<String>, apiKey: String, model: AIModel) async -> Result<LessonDraft, LessonAuthorError> {
-        let result = await ai.generateJSON(prompt: prompt, systemInstruction: system, schema: nil, apiKey: apiKey, model: model, temperature: 0.2)
+        let tokens = Self.outputTokens
+        let result = await ArtifactOutputBudget.$requestedTokens.withValue(tokens) {
+            await ai.generateJSON(prompt: prompt, systemInstruction: system, schema: nil, apiKey: apiKey, model: model, temperature: 0.2)
+        }
         switch result {
         case .failure(let error): return .failure(.ai(error))
         case .success(let text):
