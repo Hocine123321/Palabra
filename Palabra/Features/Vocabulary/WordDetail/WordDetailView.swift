@@ -38,6 +38,9 @@ struct WordDetailView: View {
         .sensoryFeedback(.selection, trigger: swipes)
         // Drawn once per version of the word, so the share sheet never waits on it.
         .task(id: word.updatedAt) {
+            // Not during the push animation: drawing the card takes the main thread for a moment.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
             shareImage = WordShareCard.render(content: word.content, tint: tints.color(key: word.key, partOfSpeech: word.partOfSpeech))
         }
         .navigationTitle(word.spanish)

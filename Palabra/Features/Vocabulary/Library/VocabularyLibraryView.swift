@@ -5,7 +5,9 @@ import SwiftData
 /// through `environment.repository`.
 struct VocabularyLibraryView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Query(sort: \Word.createdAt, order: .reverse) private var words: [Word]
+    /// Only what the library draws, filters and sorts by. The rest of a word (its content, raw AI answer and chat, which is
+    /// most of its bytes) is read the moment a word is opened, so the Library opens fast with hundreds of words.
+    @Query(VocabularyLibraryView.wordDescriptor) private var words: [Word]
     @Query(sort: \WordQueueItem.createdAt, order: .forward) private var queuedItems: [WordQueueItem]
 
     @State private var searchText = ""
@@ -28,10 +30,19 @@ struct VocabularyLibraryView: View {
     @State private var showOrganizeSettings = false
     @State private var lastRandomID: UUID?
     @State private var randomCount = 0
+    @State private var masteryLoaded = false
+    @State private var derived = LibraryDerived()
+
+    static var wordDescriptor: FetchDescriptor<Word> {
+        var descriptor = FetchDescriptor<Word>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.propertiesToFetch = [\.id, \.key, \.spanish, \.searchKey, \.translation, \.partOfSpeech, \.createdAt, \.updatedAt, \.category, \.tagsData]
+        return descriptor
+    }
 
     var body: some View {
         // One filter/sort pass per render: it was run up to five times (grid, empty check, toolbar...).
         let shown = filteredWords
+        let tagCounts = derivedTagCounts()
         return ZStack {
             ScreenBackdrop()
             ScrollView {
@@ -55,7 +66,7 @@ struct VocabularyLibraryView: View {
                     .padding(.horizontal, Theme.Spacing.md)
                     .padding(.top, Theme.Spacing.sm)
                     .accessibilityIdentifier("libraryKindPicker")
-                    TagFilterBar(tags: LibrarySections.tagCounts(words.filter(kind.includes)), selected: $selectedTag)
+                    TagFilterBar(tags: tagCounts, selected: $selectedTag)
                         .padding(.top, Theme.Spacing.sm)
                 }
                 if shown.isEmpty {
@@ -136,7 +147,14 @@ struct VocabularyLibraryView: View {
         .sensoryFeedback(.success, trigger: savedCount)
         .sensoryFeedback(.selection, trigger: randomCount)
         .sensoryFeedback(.impact(weight: .light), trigger: undoTarget?.id)
-        .task { mastery = environment.wordMastery() }
+        // Once per time the Library is created, not on every return from a word: nothing was reviewed in between.
+        .task {
+            guard !masteryLoaded else { return }
+            masteryLoaded = true
+            // After the first frame, so the words are on screen before the cards are read.
+            await Task.yield()
+            mastery = environment.wordMastery()
+        }
         .onChange(of: words.count) { _, _ in mastery = environment.wordMastery() }
         // Reviewing happens on the Study tab: coming back shows the new progress.
         .onChange(of: environment.router.tab) { _, tab in
@@ -199,14 +217,40 @@ struct VocabularyLibraryView: View {
 
     private var kind: LibraryKind { LibraryKind(rawValue: kindRaw) ?? .all }
 
+    /// The words the Library shows. Remembered between renders: typing in the add bar, a mastery update or coming back from a
+    /// word changes nothing here, and filtering and sorting hundreds of words is not free.
     private var filteredWords: [Word] {
+        let key = LibraryDerived.ShownKey(
+            ids: words.map(\.id),
+            stamps: words.map(\.updatedAt),
+            search: searchText,
+            sort: sortRaw,
+            kind: kindRaw,
+            tag: selectedTag,
+            hidden: hiddenIDs,
+            pinned: pinnedRaw
+        )
+        if derived.shownKey == key { return derived.shown }
         let shown = sort.apply(words.filter { word in
             !hiddenIDs.contains(word.id)
                 && kind.includes(word)
                 && LibrarySections.matches(word, query: searchText)
                 && (selectedTag.map { tag in word.tags.contains(tag) } ?? true)
         })
-        return PinnedWords.floated(shown, pinned: pinnedIDs, id: \.id)
+        let result = PinnedWords.floated(shown, pinned: pinnedIDs, id: \.id)
+        derived.shownKey = key
+        derived.shown = result
+        return result
+    }
+
+    /// Tag counts for the strip above the words (decodes every word's tags, so it is remembered too).
+    private func derivedTagCounts() -> [(tag: String, count: Int)] {
+        let key = LibraryDerived.TagKey(ids: words.map(\.id), stamps: words.map(\.updatedAt), kind: kindRaw)
+        if derived.tagKey == key { return derived.tags }
+        let tags = LibrarySections.tagCounts(words.filter(kind.includes))
+        derived.tagKey = key
+        derived.tags = tags
+        return tags
     }
 
     @ViewBuilder
@@ -357,4 +401,30 @@ struct VocabularyLibraryView: View {
             finishDelete(id)
         }
     }
+}
+
+/// What the Library worked out last render, so a render that changes none of the inputs reuses it. A plain object on
+/// purpose: updating it must not trigger another render.
+final class LibraryDerived {
+    struct ShownKey: Equatable {
+        var ids: [UUID]
+        var stamps: [Date]
+        var search: String
+        var sort: String
+        var kind: String
+        var tag: String?
+        var hidden: Set<UUID>
+        var pinned: String
+    }
+
+    struct TagKey: Equatable {
+        var ids: [UUID]
+        var stamps: [Date]
+        var kind: String
+    }
+
+    var shownKey: ShownKey?
+    var shown: [Word] = []
+    var tagKey: TagKey?
+    var tags: [(tag: String, count: Int)] = []
 }

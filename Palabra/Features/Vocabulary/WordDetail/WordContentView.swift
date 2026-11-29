@@ -27,7 +27,7 @@ struct WordContentView<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
     @State private var revealedExamples: Set<Int> = []
     @State private var speaker = SentenceSpeaker()
-    @State private var knownKeys: Set<String> = []
+    @State private var knownKeys: Set<String> = KnownWordKeys.cached.keys
     /// The word tapped inside an example sentence (asks: open it, or add it).
     @State private var lookup: String?
     @State private var addFlow: AddWordFlow?
@@ -37,7 +37,10 @@ struct WordContentView<Accessory: View>: View {
 
     var body: some View {
         sections
-            .task { knownKeys = Set(environment.repository.wordSummaries().map { WordKey.search($0.spanish) }) }
+            .task {
+                let keys = KnownWordKeys.current(environment.repository)
+                if keys != knownKeys { knownKeys = keys }
+            }
             .confirmationDialog(
                 Text(verbatim: lookup ?? ""),
                 isPresented: Binding(get: { lookup != nil }, set: { if !$0 { lookup = nil } }),
@@ -228,5 +231,20 @@ extension WordContentView where Accessory == EmptyView {
     init(content: WordContent) {
         self.content = content
         self.accessory = { EmptyView() }
+    }
+}
+
+/// The folded headwords of the library, kept between word pages: reading every word to build them on each open made the
+/// page late. Rebuilt when the number of words changes.
+@MainActor
+enum KnownWordKeys {
+    static var cached: (count: Int, keys: Set<String>) = (-1, [])
+
+    static func current(_ repository: any WordRepository) -> Set<String> {
+        let count = repository.wordCount()
+        if cached.count == count { return cached.keys }
+        let keys = Set(repository.wordSummaries().map { WordKey.search($0.spanish) })
+        cached = (count, keys)
+        return keys
     }
 }
