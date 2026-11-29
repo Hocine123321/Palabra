@@ -14,7 +14,8 @@ struct BookReaderView: View {
     @State private var started = false
     @State private var context = ReaderContext()
     @State private var isEditing = false
-    @State private var editSheet: EditSheet?
+    @State private var hub = PageEditHub()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var confirmDeletePage = false
     @State private var editFailed = false
 
@@ -40,11 +41,16 @@ struct BookReaderView: View {
             palette.paper.ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(book.pages.indices, id: \.self) { i in
-                    BookPageView(page: book.pages[i], editing: isEditing ? pageEditing(book.pages[i]) : nil).tag(i)
+                    BookPageView(
+                        page: book.pages[i],
+                        editing: isEditing ? pageEditing(book.pages[i]) : nil,
+                        session: isEditing ? hub.session(for: book.pages[i]) : nil
+                    )
+                    .tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea(.container, edges: .bottom)
 
             VStack(spacing: Theme.Spacing.sm) {
                 if let term = context.activeTerm {
@@ -55,7 +61,10 @@ struct BookReaderView: View {
                     RecallBar(pageID: book.pages[safeIndex].id)
                         .transition(.opacity)
                 }
-                ReaderControlBar(book: book, index: $index, focus: $focus, showContents: $showContents)
+                // The keyboard needs the room while the person types into the page.
+                if !(isEditing && hub.isTyping) {
+                    ReaderControlBar(book: book, index: $index, focus: $focus, showContents: $showContents)
+                }
             }
             .animation(Motion.reduced(Motion.quick), value: context.activeTerm)
             .animation(Motion.reduced(Motion.quick), value: context.recall.isEnabled)
@@ -74,6 +83,7 @@ struct BookReaderView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if environment.books.lessonStore != nil {
                     Button {
+                        if isEditing { finishEditing() }
                         Motion.animate { isEditing.toggle() }
                     } label: {
                         Image(systemName: isEditing ? "checkmark.circle.fill" : "square.and.pencil")
@@ -108,19 +118,25 @@ struct BookReaderView: View {
             .environment(\.layoutDirection, direction)
             .environment(\.bookPalette, palette)
         }
-        .sheet(item: $editSheet) { sheet in
-            editorSheet(sheet, book: book)
-                .environment(\.layoutDirection, direction)
-        }
         .confirmationDialog("Delete this page?", isPresented: $confirmDeletePage, titleVisibility: .visible) {
             Button("Delete Page", role: .destructive) {
                 let page = book.pages[safeIndex]
+                hub.flushAll()
                 apply(page) { LessonEditor.deletePage($0, pageID: page.page.id) }
+                hub.reset()
             }
         }
         .alert("The change couldn't be saved.", isPresented: $editFailed) { Button("OK", role: .cancel) {} }
-        .onAppear { start(book) }
+        .onAppear {
+            start(book)
+            hub.save = { session, final in saveSession(session, final: final) }
+        }
+        .onDisappear { finishEditing() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { hub.flushAll() }
+        }
         .onChange(of: index) { _, newValue in
+            hub.flushAll()
             context.activeTerm = nil
             guard book.pages.indices.contains(newValue) else { return }
             environment.books.recordVisit(bookID: book.id, pageID: book.pages[newValue].id)
@@ -148,19 +164,34 @@ struct BookReaderView: View {
         return true
     }
 
+    /// Writes every page that was typed into, and forgets the drafts: the pages are read from the store again.
+    private func finishEditing() {
+        hub.flushAll(final: true)
+        hub.reset()
+    }
+
+    /// One page of a lesson, written to the store: its blocks, titles and the line under the title.
+    private func saveSession(_ session: PageEditSession, final: Bool) -> Bool {
+        guard let blocks = session.savedBlocks(final: final) else { return true }
+        let saved = environment.books.editLesson(id: session.lessonID) { lesson in
+            var result = lesson
+            // Only a title this page changed: another page may have renamed the lesson since this draft began.
+            if session.lessonTitle != session.originalLessonTitle {
+                result = LessonEditor.renameLesson(result, title: session.lessonTitle)
+            }
+            result = LessonEditor.setPageTitle(result, pageID: session.pageID, title: session.pageTitle)
+            result = LessonEditor.setDateLabel(result, pageID: session.pageID, label: session.dateLabel)
+            return LessonEditor.replaceBlocks(result, pageID: session.pageID, with: blocks)
+        }
+        if !saved { editFailed = true }
+        return saved
+    }
+
     private func pageEditing(_ page: BookPage) -> PageEditing {
         let pageID = page.page.id
-        let blocks = page.page.blocks
         return PageEditing(
-            editDetails: { editSheet = .details(pageID: pageID) },
-            editBlock: { i in
-                guard blocks.indices.contains(i), let draft = BlockDraft(blocks[i]) else { return }
-                editSheet = .block(pageID: pageID, index: i, draft: draft)
-            },
-            insertBlock: { i in editSheet = .newBlock(pageID: pageID, at: i) },
-            moveBlock: { from, to in apply(page) { LessonEditor.moveBlock($0, pageID: pageID, from: from, to: to) } },
-            deleteBlock: { i in apply(page) { LessonEditor.deleteBlock($0, pageID: pageID, index: i) } },
             addPage: {
+                hub.flushAll()
                 var newID = ""
                 let title = String(localized: "New page")
                 let saved = apply(page) {
@@ -168,56 +199,21 @@ struct BookReaderView: View {
                     newID = result.pageID
                     return result.lesson
                 }
+                hub.reset()
                 if saved, let book = environment.books.book(id: bookID),
                    let target = book.index(ofPage: "\(page.lessonID)/\(newID)") {
                     index = target
                 }
             },
             movePage: { offset in
+                hub.flushAll()
                 apply(page) { LessonEditor.movePage($0, pageID: pageID, by: offset) }
+                hub.reset()
                 // The page moved: follow it.
                 if let book = environment.books.book(id: bookID), let target = book.index(ofPage: page.id) { index = target }
             },
             deletePage: { confirmDeletePage = true }
         )
-    }
-
-    @ViewBuilder
-    private func editorSheet(_ sheet: EditSheet, book: Book) -> some View {
-        switch sheet {
-        case .block(let pageID, let at, let draft):
-            BlockEditorView(draft: draft, isNew: false) { block in
-                if let page = lessonPage(book, pageID) {
-                    apply(page) { LessonEditor.replaceBlock($0, pageID: pageID, index: at, with: block) }
-                }
-            }
-        case .newBlock(let pageID, let at):
-            BlockEditorView(draft: BlockDraft(kind: .paragraph), isNew: true) { block in
-                if let page = lessonPage(book, pageID) {
-                    apply(page) { LessonEditor.insertBlock($0, pageID: pageID, at: at, block: block) }
-                }
-            }
-        case .details(let pageID):
-            if let page = lessonPage(book, pageID) {
-                PageDetailsEditorView(
-                    lessonTitle: page.lessonTitle,
-                    pageTitle: page.page.title,
-                    dateLabel: page.page.dateLabel ?? ""
-                ) { lessonTitle, pageTitle, dateLabel in
-                    apply(page) { lesson in
-                        var result = LessonEditor.renameLesson(lesson, title: lessonTitle)
-                        result = LessonEditor.setPageTitle(result, pageID: pageID, title: pageTitle)
-                        return LessonEditor.setDateLabel(result, pageID: pageID, label: dateLabel)
-                    }
-                }
-            }
-        }
-    }
-
-    /// The laid-out page of the lesson the reader is on, by its page id inside the lesson.
-    private func lessonPage(_ book: Book, _ pageID: String) -> BookPage? {
-        let current = book.pages[min(max(index, 0), book.pages.count - 1)]
-        return book.pages.first { $0.lessonID == current.lessonID && $0.page.id == pageID }
     }
 
     private func start(_ book: Book) {

@@ -34,7 +34,7 @@ Palabra/
       Storage/          TextbookState (+ store), BookShelf (`environment.books`), LessonStore (the writable lessons)
       AI/               LessonPrompts, LessonAuthor (transcribe/format/revise via generateJSON), LessonFaithfulness, LessonIDs
       Studio/           LessonStudioSession + LessonStudioView (Add Lesson)
-      Editing/          LessonEditor (pure edits), BlockDraft, BlockEditorView, PageEditing, BookShelf+Editing
+      Editing/          LessonEditor (pure edits), BlockDraft, BlockFields (per-string access), PageEditSession (in-place editing), InlineTextEditor + RichTextCodec (UIKit text view), PageEditing, BookShelf+Editing
       Views/            shelf and cover, book page, reader (Focus Mode, Magnifying Glass), block views, RichText
     Solve/              Solve tab: on-device nerdamer + optional Wolfram|Alpha + Gemini fallback, on-device photo OCR, saved answers (see "Solve")
     Settings/           settings + model picker (app-wide, not vocabulary-specific)

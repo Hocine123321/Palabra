@@ -84,12 +84,19 @@ lessons as the 2D reader.
   `transcriptionNotes`. `LessonFaithfulness` checks every result against the source: a number or date that is not in the source
   blocks (after one automatic retry with the concrete problem, the draft is shown with the warning); new words are a warning.
   `LessonValidator` is the structural gate. Lesson ids and page ids are assigned by the app (`LessonIDs`), never by the AI.
-- **Live editing**: Edit (pencil) in the reader shows a menu on each block and on the page: edit a block's fields (`BlockEditorView`
-  over `BlockDraft`), add, move, delete blocks and pages, edit titles. `LessonEditor` holds the pure operations (an edit that would
-  leave a lesson invalid, such as deleting the last block or page, changes nothing); `BookShelf.editLesson` saves. Page ids never
-  change, so reading progress survives. Images and unknown blocks can only be moved or deleted.
+- **Live editing** (Notes-style): Edit (pencil) in the reader makes the page itself editable. Tap any text and type; the page looks
+  the same as when reading (`BlockView` draws each string through `rich(...)`, which is a `RichText` when reading and an
+  `InlineTextEditor` while editing). Return splits a paragraph / adds a list item, Backspace at the start merges or removes the
+  style, the bar above the keyboard has text style (Body, Title, Heading, lists, Key point, Quote), Bold and "hide when recalling".
+  The lesson markup (`**`, `{{}}`, `[[]]`) never shows: `RichTextCodec` turns it into styled text and back (existing terms are kept;
+  new terms are not created here). A "..." menu at each block adds blocks and items, moves and deletes; the page menu adds, moves and
+  deletes pages. Typing goes to a `PageEditSession` (one per page, held by `PageEditHub` in the reader) and is written once, about
+  0.8 s after typing pauses and when the page is left (`BookShelf.editLesson` reloads the whole library, so it must not run per key).
+  Blank blocks and rows are dropped when saved. `LessonEditor` holds the pure operations (an edit that would leave a lesson invalid,
+  such as deleting the last block or page, changes nothing). Page ids never change, so reading progress survives. Images and
+  unknown blocks can only be moved or deleted (an image's caption is editable).
 - **Delete lesson / rename chapter**: long-press a lesson or a chapter title in the book's page.
-- Not covered by CI: the visual layout of the Studio and the editors (only the logic is tested).
+- Not covered by CI: the visual layout of the Studio and the editors, and the text view itself (only the logic is tested: `PageEditingTests`).
 
 ## Where things live
 

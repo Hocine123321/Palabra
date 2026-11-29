@@ -32,6 +32,12 @@ enum LessonEditor {
         }
     }
 
+    /// All the blocks of a page at once (a page edited in place). An empty list changes nothing: a page keeps a block.
+    static func replaceBlocks(_ lesson: Lesson, pageID: String, with blocks: [Block]) -> Lesson {
+        guard !blocks.isEmpty else { return lesson }
+        return editPage(lesson, pageID) { $0.blocks = blocks }
+    }
+
     static func setPageTitle(_ lesson: Lesson, pageID: String, title: String) -> Lesson {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return lesson }

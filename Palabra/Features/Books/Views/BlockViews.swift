@@ -8,10 +8,32 @@ struct BlockView: View {
     /// Position of the block on its page. Part of every recall key.
     let index: Int
 
-    @Environment(\.bookPalette) private var palette
+    /// Set while the page is edited in place: the block's identity in the edit session.
+    var editID: UUID? = nil
 
-    private func rich(_ text: String, _ slot: String, font: Font? = nil) -> RichText {
-        RichText(text, in: scope, slot: "\(index).\(slot)", font: font)
+    @Environment(\.bookPalette) private var palette
+    @Environment(\.pageEditSession) private var session
+    @Environment(\.locale) private var locale
+
+    private var isEditing: Bool { session != nil && editID != nil }
+
+    /// One string of the block: reading text with its markup applied, or (in Edit mode) the same string drawn by a text
+    /// view the person types into. `placeholder` is what an empty optional field says while editing.
+    @ViewBuilder
+    private func rich(_ text: String, _ field: BlockField, _ font: BookFont = .body, ink: BookInk = .ink, placeholder: String = "") -> some View {
+        if let session, let editID {
+            InlineTextEditor(
+                session: session,
+                key: FieldKey(block: editID, field: field),
+                font: font,
+                ink: ink,
+                placeholder: locale.appString(placeholder)
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            RichText(text, in: scope, slot: "\(index).\(field.slot)", font: palette.font(font))
+                .foregroundStyle(ink.color(palette))
+        }
     }
 
     var body: some View {
@@ -19,8 +41,7 @@ struct BlockView: View {
         case .heading(let text, let level):
             heading(text, level)
         case .paragraph(let text):
-            rich(text, "p")
-                .foregroundStyle(palette.ink)
+            rich(text, .paragraph)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .list(let title, let items, let ordered):
             list(title, items, ordered)
@@ -52,7 +73,7 @@ struct BlockView: View {
     private func heading(_ text: String, _ level: Int) -> some View {
         let style: Font.TextStyle = level <= 1 ? .title : (level == 2 ? .title3 : .headline)
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            rich(text, "h", font: palette.font(style, weight: .bold)).foregroundStyle(palette.ink)
+            rich(text, .heading, BookFont(style: style, weight: .bold), placeholder: "Heading")
             if level <= 2 {
                 Rectangle().fill(palette.accent).frame(width: 36, height: 2)
             }
@@ -61,11 +82,11 @@ struct BlockView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// The optional title above a block. While editing it is always there, so a title can be added by typing in it.
     @ViewBuilder
     private func titleView(_ title: String?) -> some View {
-        if let title {
-            rich(title, "t", font: palette.font(.subheadline, weight: .semibold))
-                .foregroundStyle(palette.accent)
+        if title != nil || isEditing {
+            rich(title ?? "", .title, BookFont(style: .subheadline, weight: .semibold), ink: .accent, placeholder: "Title (optional)")
                 .accessibilityAddTraits(.isHeader)
         }
     }
@@ -79,8 +100,7 @@ struct BlockView: View {
                         .font(palette.font(.subheadline, weight: .bold))
                         .foregroundStyle(palette.accent)
                         .frame(minWidth: 16)
-                    rich(items[i], "i\(i)")
-                        .foregroundStyle(palette.ink)
+                    rich(items[i], .item(i))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -93,10 +113,10 @@ struct BlockView: View {
         return HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(palette.accent).frame(width: 4)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                if let label {
-                    rich(label, "l", font: palette.font(.caption, weight: .bold)).foregroundStyle(palette.accent)
+                if label != nil || isEditing {
+                    rich(label ?? "", .keyLabel, BookFont(style: .caption, weight: .bold), ink: .accent, placeholder: "Label (optional)")
                 }
-                rich(text, "k", font: palette.font(.headline, weight: .semibold)).foregroundStyle(palette.ink)
+                rich(text, .keyText, BookFont(style: .headline, weight: .semibold), placeholder: "Key point")
             }
             .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,9 +127,9 @@ struct BlockView: View {
 
     private func quote(_ text: String, _ source: String?) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            rich(text, "q", font: palette.font(.title3)).foregroundStyle(palette.ink)
-            if let source {
-                rich(source, "s", font: palette.font(.footnote)).foregroundStyle(palette.inkSecondary)
+            rich(text, .quoteText, BookFont(style: .title3), placeholder: "Quote")
+            if source != nil || isEditing {
+                rich(source ?? "", .quoteSource, BookFont(style: .footnote), ink: .secondary, placeholder: "Source (optional)")
             }
         }
         .padding(.horizontal, Theme.Spacing.md)
@@ -118,6 +138,7 @@ struct BlockView: View {
         .overlay(alignment: .leading) {
             Rectangle().fill(palette.rule).frame(width: 3)
         }
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: Timeline, process
@@ -134,12 +155,10 @@ struct BlockView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        rich(events[i].date, "e\(i)d", font: palette.font(.subheadline, weight: .bold).monospacedDigit())
-                            .foregroundStyle(palette.accent)
-                        rich(events[i].title, "e\(i)t", font: palette.font(.body, weight: .semibold))
-                            .foregroundStyle(palette.ink)
-                        if let detail = events[i].detail {
-                            rich(detail, "e\(i)x", font: palette.font(.callout)).foregroundStyle(palette.inkSecondary)
+                        rich(events[i].date, .eventDate(i), BookFont(style: .subheadline, weight: .bold, monospacedDigit: true), ink: .accent, placeholder: "Date")
+                        rich(events[i].title, .eventTitle(i), BookFont(style: .body, weight: .semibold), placeholder: "Event")
+                        if events[i].detail != nil || isEditing {
+                            rich(events[i].detail ?? "", .eventDetail(i), BookFont(style: .callout), ink: .secondary, placeholder: "Detail (optional)")
                         }
                     }
                     .padding(.bottom, Theme.Spacing.md)
@@ -167,9 +186,9 @@ struct BlockView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        rich(steps[i].title, "s\(i)t", font: palette.font(.body, weight: .semibold)).foregroundStyle(palette.ink)
-                        if let detail = steps[i].detail {
-                            rich(detail, "s\(i)d", font: palette.font(.callout)).foregroundStyle(palette.inkSecondary)
+                        rich(steps[i].title, .stepTitle(i), BookFont(style: .body, weight: .semibold), placeholder: "Step")
+                        if steps[i].detail != nil || isEditing {
+                            rich(steps[i].detail ?? "", .stepDetail(i), BookFont(style: .callout), ink: .secondary, placeholder: "Detail (optional)")
                         }
                     }
                     .padding(.bottom, Theme.Spacing.md)
@@ -190,15 +209,14 @@ struct BlockView: View {
                 ForEach(items.indices, id: \.self) { i in
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-                            rich(items[i].value, "v\(i)", font: palette.font(.title, weight: .bold).monospacedDigit())
-                                .foregroundStyle(palette.accent)
-                            if let unit = items[i].unit {
-                                rich(unit, "u\(i)", font: palette.font(.caption, weight: .semibold)).foregroundStyle(palette.inkSecondary)
+                            rich(items[i].value, .statValue(i), BookFont(style: .title, weight: .bold, monospacedDigit: true), ink: .accent, placeholder: "Value")
+                            if items[i].unit != nil || isEditing {
+                                rich(items[i].unit ?? "", .statUnit(i), BookFont(style: .caption, weight: .semibold), ink: .secondary, placeholder: "Unit")
                             }
                         }
-                        rich(items[i].label, "l\(i)", font: palette.font(.subheadline)).foregroundStyle(palette.ink)
-                        if let note = items[i].note {
-                            rich(note, "n\(i)", font: palette.font(.caption)).foregroundStyle(palette.inkSecondary)
+                        rich(items[i].label, .statLabel(i), BookFont(style: .subheadline), placeholder: "Label")
+                        if items[i].note != nil || isEditing {
+                            rich(items[i].note ?? "", .statNote(i), BookFont(style: .caption), ink: .secondary, placeholder: "Note (optional)")
                         }
                     }
                     .bookCard(palette)
@@ -218,8 +236,8 @@ struct BlockView: View {
             } else {
                 ForEach(rows.indices, id: \.self) { r in
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        rich(rows[r].label, "r\(r)l", font: palette.font(.headline, weight: .bold)).foregroundStyle(palette.accent)
-                        cellLines(rows[r].cells.first ?? "", slot: "r\(r)c0")
+                        rich(rows[r].label, .rowLabel(r), BookFont(style: .headline, weight: .bold), ink: .accent, placeholder: "Row")
+                        cellLines(rows[r].cells.first ?? "", row: r, col: 0)
                     }
                     .bookCard(palette)
                 }
@@ -232,19 +250,25 @@ struct BlockView: View {
     private func comparisonGrid(_ corner: String?, _ columns: [String], _ rows: [ComparisonRow]) -> some View {
         let grid = Grid(alignment: .topLeading, horizontalSpacing: Theme.Spacing.md, verticalSpacing: Theme.Spacing.sm) {
             GridRow {
-                Text(verbatim: corner ?? "")
-                    .font(palette.font(.caption, weight: .bold))
-                    .foregroundStyle(palette.accent)
+                if isEditing {
+                    rich(corner ?? "", .corner, BookFont(style: .caption, weight: .bold), ink: .accent, placeholder: "Corner")
+                        .frame(minWidth: 60, alignment: .leading)
+                } else {
+                    Text(verbatim: corner ?? "")
+                        .font(palette.font(.caption, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                }
                 ForEach(columns.indices, id: \.self) { c in
-                    rich(columns[c], "c\(c)", font: palette.font(.caption, weight: .bold)).foregroundStyle(palette.accent)
+                    rich(columns[c], .column(c), BookFont(style: .caption, weight: .bold), ink: .accent, placeholder: "Column")
+                        .frame(minWidth: isEditing ? 120 : 0, alignment: .leading)
                 }
             }
             Divider()
             ForEach(rows.indices, id: \.self) { r in
                 GridRow {
-                    rich(rows[r].label, "r\(r)l", font: palette.font(.subheadline, weight: .bold)).foregroundStyle(palette.ink)
+                    rich(rows[r].label, .rowLabel(r), BookFont(style: .subheadline, weight: .bold), placeholder: "Row")
                     ForEach(rows[r].cells.indices, id: \.self) { c in
-                        cellLines(rows[r].cells[c], slot: "r\(r)c\(c)").frame(minWidth: 120, alignment: .leading)
+                        cellLines(rows[r].cells[c], row: r, col: c).frame(minWidth: 120, alignment: .leading)
                     }
                 }
                 Divider()
@@ -258,7 +282,7 @@ struct BlockView: View {
     }
 
     /// A table cell; line breaks in the lesson text become bullet points.
-    private func cellLines(_ cell: String, slot: String) -> some View {
+    private func cellLines(_ cell: String, row: Int, col: Int) -> some View {
         let lines = cell.components(separatedBy: "\n")
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs + 2) {
             ForEach(lines.indices, id: \.self) { i in
@@ -266,8 +290,7 @@ struct BlockView: View {
                     if lines.count > 1 {
                         Text(verbatim: "•").foregroundStyle(palette.accent)
                     }
-                    rich(lines[i], "\(slot)n\(i)", font: palette.font(.callout))
-                        .foregroundStyle(palette.ink)
+                    rich(lines[i], .cell(row: row, col: col, line: i), BookFont(style: .callout), placeholder: "Cell")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -278,7 +301,7 @@ struct BlockView: View {
 
     private func causeEffect(_ title: String?, _ stages: [FlowStage]) -> some View {
         VStack(spacing: 0) {
-            if let title {
+            if title != nil || isEditing {
                 titleView(title)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, Theme.Spacing.sm)
@@ -299,12 +322,11 @@ struct BlockView: View {
 
     private func stageView(_ stage: FlowStage, _ s: Int, isLast: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            if let label = stage.label {
-                rich(label, "s\(s)l", font: palette.font(.caption, weight: .bold)).foregroundStyle(palette.accent)
+            if stage.label != nil || isEditing {
+                rich(stage.label ?? "", .stageLabel(s), BookFont(style: .caption, weight: .bold), ink: .accent, placeholder: "Group (optional)")
             }
             ForEach(stage.nodes.indices, id: \.self) { n in
-                rich(stage.nodes[n], "s\(s)n\(n)", font: palette.font(.callout, weight: isLast ? .bold : .regular))
-                    .foregroundStyle(palette.ink)
+                rich(stage.nodes[n], .stageNode(stage: s, node: n), BookFont(style: .callout, weight: isLast ? .bold : .regular), placeholder: "Item")
                     .bookCard(palette, emphasized: isLast)
             }
         }
@@ -318,8 +340,8 @@ struct BlockView: View {
             titleView(title)
             ForEach(items.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    rich(items[i].term, "d\(i)t", font: palette.font(.headline, weight: .bold)).foregroundStyle(palette.accent)
-                    rich(items[i].definition, "d\(i)x", font: palette.font(.body)).foregroundStyle(palette.ink)
+                    rich(items[i].term, .term(i), BookFont(style: .headline, weight: .bold), ink: .accent, placeholder: "Term")
+                    rich(items[i].definition, .definition(i), BookFont(style: .body), placeholder: "Definition")
                 }
                 .bookCard(palette)
             }
@@ -349,8 +371,8 @@ struct BlockView: View {
                 .foregroundStyle(palette.inkSecondary)
                 .bookCard(palette)
             }
-            if let caption = panel.caption {
-                rich(caption, "cap", font: palette.font(.footnote)).foregroundStyle(palette.inkSecondary)
+            if panel.caption != nil || isEditing {
+                rich(panel.caption ?? "", .caption, BookFont(style: .footnote), ink: .secondary, placeholder: "Caption (optional)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
