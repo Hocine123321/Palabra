@@ -5,9 +5,8 @@ import SwiftUI
 /// another feature's views.
 struct SpanishHomeView: View {
     @Environment(AppEnvironment.self) private var environment
-    /// Cards due on the Study tab and the way to get there; the App layer supplies both, so this feature never imports Study.
+    /// Cards due in Study, shown on its card; the App layer supplies it, so this feature never imports Study.
     var studyDue = 0
-    var onOpenStudy: (() -> Void)?
 
     @State private var needCount = 0
     @State private var summary = HubSummary.empty
@@ -46,13 +45,11 @@ struct SpanishHomeView: View {
                     .accessibilityValue(Text(verbatim: "\(needCount)"))
                     .accessibilityIdentifier("spanishRow.needReview")
 
-                    if onOpenStudy != nil {
-                        Button { onOpenStudy?() } label: {
-                            compactCard(title: "Study", systemImage: "rectangle.stack", tint: Theme.tileTints[1], badge: studyDue, badgeTint: Theme.tileTints[1])
-                        }
-                        .buttonStyle(PressScaleStyle(scale: 0.97))
-                        .accessibilityIdentifier("spanishRow.study")
+                    NavigationLink(value: Router.Destination.studyHome) {
+                        compactCard(title: "Study", systemImage: "rectangle.stack", tint: Theme.tileTints[1], badge: studyDue, badgeTint: Theme.tileTints[1])
                     }
+                    .buttonStyle(PressScaleStyle(scale: 0.97))
+                    .accessibilityIdentifier("spanishRow.study")
                 }
                 if let highlight = summary.highlight {
                     Button { environment.router.openWord(highlight.id) } label: { wordOfTheDayCard(highlight) }

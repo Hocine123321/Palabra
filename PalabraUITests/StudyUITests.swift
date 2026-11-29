@@ -1,6 +1,6 @@
 import XCTest
 
-/// Study tab end to end with the stub AI: library words are mirrored into a deck and
+/// Study (a screen of the Spanish hub) end to end with the stub AI: library words are mirrored into a deck and
 /// reviewed; a deck can be generated from notes.
 final class StudyUITests: XCTestCase {
     func testReviewMirroredVocabularyDeck() {
@@ -8,7 +8,7 @@ final class StudyUITests: XCTestCase {
         app.launchArguments = ["-UITestStub", "-UITestReset", "-UITestSeed", "3"]
         app.launch()
 
-        app.tabBars.buttons["Study"].tap()
+        app.openStudy()
         // "Review All Due" is the today card (the old reviewAllButton no longer exists).
         let reviewAll = app.buttons["todayCard"]
         XCTAssertTrue(reviewAll.waitForExistence(timeout: 5))
@@ -31,7 +31,7 @@ final class StudyUITests: XCTestCase {
         app.launchArguments = ["-UITestStub", "-UITestReset"]
         app.launch()
 
-        app.tabBars.buttons["Study"].tap()
+        app.openStudy()
         let newDeck = app.buttons["newDeckButton"]
         XCTAssertTrue(newDeck.waitForExistence(timeout: 5))
         newDeck.tap()

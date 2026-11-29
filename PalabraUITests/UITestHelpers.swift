@@ -19,4 +19,10 @@ extension XCUIApplication {
     func openVocabulary(timeout: TimeInterval = 10) -> Bool {
         openHubRow("spanishRow.vocabulary", expectingNavigationBar: "Library", timeout: timeout)
     }
+
+    /// Taps the Study card on the Spanish hub and waits for Study's home.
+    @discardableResult
+    func openStudy(timeout: TimeInterval = 10) -> Bool {
+        openHubRow("spanishRow.study", expectingNavigationBar: "Study", timeout: timeout)
+    }
 }

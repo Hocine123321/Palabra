@@ -42,13 +42,13 @@ per-event hooks: `AppEnvironment.syncVocabularyCards()` reads the library and ca
 (keyed on `sourceWordID`), keeps scheduling state, updates text when a word is regenerated,
 and removes cards (and logs) for deleted words, so add / regenerate / delete / import /
 delete-all are all covered without touching each call site. Runs on launch and whenever the
-Study tab appears. A word with an empty translation gets no card. Mirror problems never
+Study appears. A word with an empty translation gets no card. Mirror problems never
 block adding or editing a word (nothing in the Vocabulary flows calls it).
 
 ## Navigation
 - `RootView` -> `TabView`: Vocabulary | Study.
 - Vocabulary tab keeps its existing `NavigationStack` + `Router` unchanged.
-- Study has its own stack and `StudyRoute` path (`@State` in `StudyRootView`); `Router.Destination` does not grow.
+- Study has no tab: it is a card on the Spanish hub. `Router.Destination.studyHome` and `.study(StudyRoute)` put its screens in the Spanish stack; `Router.studyRoutes` is the `[StudyRoute]` the views edit (`RootView.studyPath` binds it), and `StudyRouteView` draws one route. `router.openStudy()` (Shortcuts, the Action button) opens it.
 - Study home: decks with due counts + "Review all due".
 
 ## Review screen

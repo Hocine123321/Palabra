@@ -10,7 +10,7 @@ struct RootView: View {
         @Bindable var env = environment
         TabView(selection: $env.router.tab) {
             NavigationStack(path: $env.router.path) {
-                SpanishHomeView(studyDue: dueCount, onOpenStudy: { environment.router.tab = .study })
+                SpanishHomeView(studyDue: dueCount)
                     .navigationDestination(for: Router.Destination.self) { destination in
                         switch destination {
                         case .vocabulary:
@@ -27,19 +27,16 @@ struct RootView: View {
                             ChatListView()
                         case .chat(let id):
                             ChatView(conversationID: id)
+                        case .studyHome:
+                            StudyHomeView(path: studyPath)
+                        case .study(let route):
+                            StudyRouteView(route: route, path: studyPath, cardAccessory: { AnyView(VocabularyCardPronunciation(wordID: $0)) }, cardTint: { WordTint.cardTint(front: $0) })
                         }
                     }
             }
             .tabItem { Label("Spanish", systemImage: "text.book.closed") }
+            .badge(dueCount)
             .tag(AppTab.spanish)
-
-            StudyRootView(
-                cardAccessory: { AnyView(VocabularyCardPronunciation(wordID: $0)) },
-                cardTint: { WordTint.cardTint(front: $0) }
-            )
-                .tabItem { Label("Study", systemImage: "rectangle.stack") }
-                .badge(dueCount)
-                .tag(AppTab.study)
 
             SolveRootView()
                 .tabItem { Label("Solve", systemImage: "function") }
@@ -70,7 +67,7 @@ struct RootView: View {
             environment.syncReviewNeeds()
             refreshDueBadge()
         }
-        // Reviewing happens on the Study tab; coming back to any tab refreshes the count.
+        // Reviewing happens in Study, on the Spanish tab; coming back to any tab refreshes the count.
         .onChange(of: environment.router.tab) { _, _ in refreshDueBadge() }
         // Picks up anything queued offline: once on launch, and again every
         // time the app returns to the foreground (a drain already in
@@ -105,6 +102,11 @@ struct RootView: View {
         .onAppear { consumeIntent() }
     }
 
+    /// The Study screens' path: they live in the Spanish stack, above `.studyHome`.
+    private var studyPath: Binding<[StudyRoute]> {
+        Binding(get: { environment.router.studyRoutes }, set: { environment.router.studyRoutes = $0 })
+    }
+
     private func consumeIntent() {
         guard let action = IntentBridge.shared.pending else { return }
         IntentBridge.shared.pending = nil
@@ -115,7 +117,7 @@ struct RootView: View {
             environment.router.wordOrder = ids
             environment.router.openWord(id)
         case .openStudy:
-            environment.router.tab = .study
+            environment.router.openStudy()
         }
     }
 

@@ -12,7 +12,7 @@ final class RouterTests: XCTestCase {
     func testOpenWordFromAnotherTabSelectsSpanishAndStacksLibraryUnderDetail() {
         let router = Router()
         let id = UUID()
-        router.tab = .study
+        router.tab = .solve
         router.openWord(id)
         XCTAssertEqual(router.tab, .spanish)
         XCTAssertEqual(router.path, [.vocabulary, .wordDetail(id)])
@@ -42,5 +42,32 @@ final class RouterTests: XCTestCase {
         router.openSettings()
         XCTAssertEqual(router.tab, .settings)
         XCTAssertEqual(router.path, [.vocabulary])
+    }
+
+    func testOpenStudyFromAnotherTabSelectsSpanishAndPushesStudyHome() {
+        let router = Router()
+        router.tab = .books
+        router.openStudy()
+        XCTAssertEqual(router.tab, .spanish)
+        XCTAssertEqual(router.path, [.studyHome])
+    }
+
+    func testOpenStudyKeepsTheStudyScreensAlreadyOpen() {
+        let router = Router()
+        let deck = UUID()
+        router.path = [.studyHome, .study(.deck(deck))]
+        router.openStudy()
+        XCTAssertEqual(router.path, [.studyHome, .study(.deck(deck))])
+    }
+
+    func testStudyRoutesReadAndReplaceOnlyTheStudyScreens() {
+        let router = Router()
+        let deck = UUID()
+        router.path = [.studyHome, .study(.deck(deck)), .study(.review(deck))]
+        XCTAssertEqual(router.studyRoutes, [.deck(deck), .review(deck)])
+        router.studyRoutes = [.examSetup]
+        XCTAssertEqual(router.path, [.studyHome, .study(.examSetup)])
+        router.studyRoutes = []
+        XCTAssertEqual(router.path, [.studyHome])
     }
 }

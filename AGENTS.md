@@ -7,7 +7,7 @@ Read this before changing code. It explains what the app is, where things live, 
 A native iPhone (SwiftUI + SwiftData, iOS 17) **study app** powered by the user's own Google AI (Gemini) API key. It started as a Spanish-vocabulary app and is being generalized into a general study app.
 
 - **Today:** one feature, **Vocabulary** — a library of Spanish words, each with AI-generated examples, meaning, forms, similar words, a follow-up chat and pronunciation audio.
-- **Study tab (new):** a second top-level tab next to Spanish (`RootView` is a `TabView` with Spanish, Study, Solve and Settings tabs). It holds flashcards with spaced repetition: decks, a review screen, and AI card generation from pasted notes. Library words are mirrored into a system "Vocabulary" deck. See "Study (flashcards)" below. Quiz Gen and photo/PDF input are planned follow-ups; further tools go in their own folder under `Features/` (see "Adding a feature").
+- **Study (a card on the Spanish hub, no tab of its own):** `RootView` is a `TabView` with Spanish, Solve, Books and Settings tabs. Study holds flashcards with spaced repetition: decks, a review screen, and AI card generation from pasted notes. Library words are mirrored into a system "Vocabulary" deck. See "Study (flashcards)" below. Quiz Gen and photo/PDF input are planned follow-ups; further tools go in their own folder under `Features/` (see "Adding a feature").
 - **Naming:** the app is called **Palabra** and keeps that name. It is the product name, not a claim that the app is Spanish-only: the Xcode target/module, the `Palabra/` folder, the display name and the bundle id all stay `Palabra`. Do not propose or start a rename.
 
 Known weaknesses and follow-ups from the last code review are in `docs/REVIEW.md`; check it before starting related work and update it when an item is fixed.
@@ -53,7 +53,7 @@ Palabra/
     Review/             Need Review: flagged words (Spanish hub page)
       Storage/          ReviewNeed (SwiftData), ReviewRepository
       Library/          NeedReviewView (page), ReviewNeedBanner (word-detail highlight, injected by RootView)
-    Study/              flashcards + spaced repetition (the second tab)
+    Study/              flashcards + spaced repetition (reached from the Spanish hub)
       Storage/          Deck, Card, ReviewLog (SwiftData), CardRepository
       Domain/           CardDraft, VocabularyCardEntry, DeckCounts, StudyRoute, grade/interval labels
       AI/               StudyPrompts, CardGenerator (notes -> card drafts via generateJSON)
@@ -159,7 +159,7 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 - **Type:** SF Rounded via roles `Theme.Font.display / title / heading / rowTitle / tile`; body copy uses system text styles. No bundled fonts.
 - **Buttons:** one full-width main action per screen uses `.buttonStyle(.primary)` (orange capsule). Secondary actions: `.glassAction`; round icon buttons: `.glassIcon`. Compact inline actions may use `.bordered` / `.borderedProminent` with `.buttonBorderShape(.capsule)`.
 - **Motion:** never call `withAnimation` or `.animation(...)` directly. Use `Motion.animate(...)` and `.animation(Motion.reduced(...), value:)` so Reduce Motion is honoured.
-- **Tabs:** `RootView` has four tabs (Spanish, Study, Solve, Settings; `AppTab`) on the native `TabView` (the system draws the floating Liquid Glass bar; UI tests rely on `app.tabBars.buttons[...]`). `router.openSettings()` switches to the Settings tab from anywhere, so banners and prompts never push Settings onto the wrong stack. The Spanish tab's stack root is `SpanishHomeView` (a card hub, rows are `NavigationLink`s by `Router.Destination` value with `spanishRow.*` identifiers); `Router.path` is `[Router.Destination]` and `openWord` stacks `.vocabulary` under `.wordDetail`. New hub pages add a `Router.Destination` case and a card in `SpanishHomeView`.
+- **Tabs:** `RootView` has four tabs (Spanish, Solve, Books, Settings; `AppTab`); Study is a Spanish-stack screen (`Router.Destination.studyHome`, `.study(StudyRoute)`), opened from the hub's Study card (`spanishRow.study`) or `router.openStudy()`, and the due-cards badge sits on the Spanish tab on the native `TabView` (the system draws the floating Liquid Glass bar; UI tests rely on `app.tabBars.buttons[...]`). `router.openSettings()` switches to the Settings tab from anywhere, so banners and prompts never push Settings onto the wrong stack. The Spanish tab's stack root is `SpanishHomeView` (a card hub, rows are `NavigationLink`s by `Router.Destination` value with `spanishRow.*` identifiers); `Router.path` is `[Router.Destination]` and `openWord` stacks `.vocabulary` under `.wordDetail`. New hub pages add a `Router.Destination` case and a card in `SpanishHomeView`.
 
 ## Layout safety (learned the hard way)
 
@@ -201,7 +201,7 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 ## Study (flashcards)
 
 - Engine: `Deck` / `Card` / `ReviewLog` (SwiftData, plain UUID references, no `@Relationship`). `SRSScheduler` is pure and takes `now`; every grade writes the card and a `ReviewLog` in one save (`CardRepository.record`).
-- **Boundary:** Study never imports `Word`. `AppEnvironment.syncVocabularyCards()` is the only place that knows both sides: it reads the library and calls `CardRepository.syncVocabulary` with plain `VocabularyCardEntry` values. It is idempotent (keyed on `sourceWordID`), keeps scheduling state, updates text when a word is regenerated, and deletes cards (and logs) of deleted words. It runs on launch and whenever the Study tab appears. A word without a translation gets no card.
+- **Boundary:** Study never imports `Word`. `AppEnvironment.syncVocabularyCards()` is the only place that knows both sides: it reads the library and calls `CardRepository.syncVocabulary` with plain `VocabularyCardEntry` values. It is idempotent (keyed on `sourceWordID`), keeps scheduling state, updates text when a word is regenerated, and deletes cards (and logs) of deleted words. It runs on launch and whenever Study appears. A word without a translation gets no card.
 - A mirrored word is exactly one basic card (headword -> translation). No reversed or cloze cards yet.
 - Card text is AI/user content: display it with `Text(verbatim:)`, never use it as `ForEach` identity (`CardDraft` carries its own `id`), and cap it in `CardGenerator.parse`.
 - `CardGenerator` uses the generic `generateJSON` (no new `AIClient` method, so the mocks did not change). Nothing is saved until the person confirms the preview.
@@ -271,7 +271,7 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 1. Create `Palabra/Features/<Name>/` with the same sub-folders it needs (`Domain`, `Storage`, `AI`, screens) and a matching `PalabraTests/<Name>/`.
 2. Take the AI client, model, language, API key and design system from `Core` via `AppEnvironment`. Do not build services inside views.
 3. Put anything the tool persists in its own SwiftData model, registered where `PalabraApp` builds the schema. Adding a new model is safe; changing an existing one is not (see above).
-4. Add a `Router.Destination` case, or give the tool its own tab/stack like Study (`RootView` is a `TabView` with Spanish, Study, Solve and Settings tabs; Study owns its `NavigationStack` and `StudyRoute`).
+4. Add a `Router.Destination` case, or give the tool its own tab/stack like Solve (`RootView` is a `TabView` with Spanish, Solve, Books and Settings tabs).
 5. Use feature-prefixed names for anything that could be mistaken for app-wide (`VocabularyLibraryView`, not `LibraryView`).
 6. Add tests, push, and make sure both CI jobs compile.
 

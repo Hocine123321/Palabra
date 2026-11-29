@@ -156,7 +156,7 @@ struct VocabularyLibraryView: View {
             mastery = environment.wordMastery()
         }
         .onChange(of: words.count) { _, _ in mastery = environment.wordMastery() }
-        // Reviewing happens on the Study tab: coming back shows the new progress.
+        // Coming back to the tab shows the progress made in Study.
         .onChange(of: environment.router.tab) { _, tab in
             if tab == .spanish { mastery = environment.wordMastery() }
         }

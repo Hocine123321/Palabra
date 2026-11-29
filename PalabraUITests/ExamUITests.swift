@@ -11,7 +11,7 @@ final class ExamUITests: XCTestCase {
         app.launchArguments = ["-UITestStub", "-UITestReset", "-UITestSeed", "5"]
         app.launch()
 
-        app.tabBars.buttons["Study"].tap()
+        app.openStudy()
         let tile = element(app, "examTile")
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.tap()
@@ -67,7 +67,7 @@ final class ExamUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestStub", "-UITestReset", "-UITestSeed", "3"]
         app.launch()
-        app.tabBars.buttons["Study"].tap()
+        app.openStudy()
         let tile = element(app, "examTile")
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.tap()
@@ -80,7 +80,7 @@ final class ExamUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-UITestStub", "-UITestReset"]
         app.launch()
-        app.tabBars.buttons["Study"].tap()
+        app.openStudy()
         let tile = element(app, "examTile")
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.tap()
