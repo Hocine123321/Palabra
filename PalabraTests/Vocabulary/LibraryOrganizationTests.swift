@@ -248,7 +248,9 @@ final class LibraryOrganizationTests: XCTestCase {
         await selectModel(env, client)
         let names = (0..<4).map { "palabra\($0)" }
         names.forEach { add(env, $0) }
-        client.organizeScript = [.failure(.truncated), .success(entries(for: Array(names[..<2]))), .success(entries(for: Array(names[2...])))]
+        // Every answer covers every word: which half holds which word does not matter, only that a cut-off batch is split.
+        client.organizeScript = [.failure(.truncated)]
+        client.organizeWordsResult = .success(entries(for: names))
         env.organizer.retryPause = 0
         env.organizer.start(scope: .all, environment: env)
         await waitUntilDone(env.organizer)
