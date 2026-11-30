@@ -193,8 +193,16 @@ private func libraryCapabilities(words: MainActorBox<WordRepository>) -> [Capabi
                     for tag in word.tags { tags[tag, default: 0] += 1 }
                 }
                 func ranked(_ counts: [String: Int], limit: Int, label: String) -> JSONValue {
-                    .array(counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(limit)
-                        .map { JSONValue.object([label: .string($0.key), "count": .number(Double($0.value))]) })
+                    let order: [(key: String, value: Int)] = counts.sorted { left, right in
+                        if left.value != right.value { return left.value > right.value }
+                        return left.key < right.key
+                    }
+                    var rows: [JSONValue] = []
+                    for entry in order.prefix(limit) {
+                        let row: [String: JSONValue] = [label: JSONValue.string(entry.key), "count": JSONValue.number(Double(entry.value))]
+                        rows.append(JSONValue.object(row))
+                    }
+                    return JSONValue.array(rows)
                 }
                 return .object([
                     "total": .number(Double(all.count)),
