@@ -41,8 +41,7 @@ struct SpokenSentenceView: View {
             if !chunk.core.isEmpty {
                 run.link = url(for: chunk.core)
                 if knownKeys.contains(WordKey.search(chunk.core)) {
-                    run.underlineStyle = .single
-                    run.underlineColor = Theme.accentDeep
+                    run.underlineStyle = Text.LineStyle(pattern: .single, color: Theme.accentDeep)
                 }
             }
             if SentenceTokens.isSpoken(chunk, at: spokenRange) {
