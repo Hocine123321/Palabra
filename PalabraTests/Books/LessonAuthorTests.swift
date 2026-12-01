@@ -134,10 +134,6 @@ final class LessonAuthorTests: XCTestCase {
         XCTAssertEqual(LessonIDs.uniqueLessonID(from: "الاستعمار", taken: []), "lesson")
         XCTAssertEqual(LessonIDs.uniqueLessonID(from: "الاستعمار", taken: ["lesson", "lesson-2"]), "lesson-3")
     }
-}
-
-private extension Result {
-    var failureValue: Failure? { if case .failure(let error) = self { return error }; return nil }
 
     // MARK: Long sources
 
@@ -185,6 +181,10 @@ private extension Result {
         XCTAssertEqual(result.failureValue, .ai(.truncated))
         XCTAssertEqual(mock.generateJSONCalls.count, 1)
     }
+}
+
+private extension Result {
+    var failureValue: Failure? { if case .failure(let error) = self { return error }; return nil }
 }
 
 final class LessonChunkerTests: XCTestCase {
