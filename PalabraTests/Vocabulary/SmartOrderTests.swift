@@ -55,8 +55,8 @@ final class SmartOrderTests: XCTestCase {
 
 @MainActor
 final class SectionEditsTests: XCTestCase {
-    private func word(_ id: UUID = UUID(), _ category: String?) -> WordSummary {
-        WordSummary(id: id, spanish: "x", translation: "y", category: category)
+    private func word(_ category: String?) -> WordSummary {
+        WordSummary(id: UUID(), spanish: "x", translation: "y", category: category)
     }
 
     func testSummariesCountWordsPerSection() {
