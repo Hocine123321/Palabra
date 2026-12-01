@@ -68,7 +68,7 @@ final class ReviewCapabilityTests: XCTestCase {
         addWord("hola")
         for bad: [JSONValue] in [
             [],
-            [.string("hola")],
+            [.number(1)],
             [.object(["score": .number(0.5)])],
             [.object(["id": .string("not-a-uuid")])],
             [.object(["key": .string("hola"), "score": .string("high")])],
@@ -76,9 +76,16 @@ final class ReviewCapabilityTests: XCTestCase {
             let result = await flag(bad)
             guard case .failure(.badArgs) = result else { XCTFail("expected badArgs for \(bad), got \(result)"); continue }
         }
-        let tooMany = (0..<51).map { JSONValue.object(["key": .string("w\($0)")]) }
-        guard case .failure(.badArgs) = await flag(tooMany) else { return XCTFail("expected badArgs for 51 words") }
+        let tooMany = (0..<101).map { JSONValue.object(["key": .string("w\($0)")]) }
+        guard case .failure(.badArgs) = await flag(tooMany) else { return XCTFail("expected badArgs for 101 words") }
         XCTAssertEqual(review.openCount(), 0)
+    }
+
+    func testABareStringIsAcceptedAsAKey() async {
+        addWord("hola")
+        let result = await flag([.string("hola")])
+        guard case .success(let value) = result else { return XCTFail("expected success, got \(result)") }
+        XCTAssertEqual(value["flagged"]?.intValue, 1)
     }
 
     func testDryRunDoesNotWrite() async {

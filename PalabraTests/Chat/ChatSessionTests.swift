@@ -288,11 +288,14 @@ final class ChatWatchdogTests: XCTestCase {
         let seen = Seen()
         let session = makeSession(light: true) { prompt, _ in
             seen.prompts.append(prompt)
-            return seen.prompts.count == 1 ? .failure(.timeout) : .success("Aquí estoy.")
+            return seen.prompts.count == 2 ? .failure(.timeout) : .success("Aquí estoy.")
         }
+        // The older long message is what the lighter try leaves out; the newest one is always sent whole.
         await session.send(String(repeating: "palabra ", count: 1_500))
-        XCTAssertEqual(seen.prompts.count, 2)
-        XCTAssertLessThan(seen.prompts[1].count, seen.prompts[0].count)
+        await session.send("¿Sigues ahí?")
+        XCTAssertEqual(seen.prompts.count, 3)
+        XCTAssertLessThan(seen.prompts[2].count, seen.prompts[1].count)
+        XCTAssertTrue(seen.prompts[2].contains("¿Sigues ahí?"))
         XCTAssertEqual(session.turns.last?.text, "Aquí estoy.")
     }
 

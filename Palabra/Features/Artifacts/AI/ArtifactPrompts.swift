@@ -33,7 +33,7 @@ enum ArtifactPrompts {
             var text = fill(template, [
                 "INTRO": intro, "OUTPUT_FORMAT": outputFormat, "BLOCKS": blocks, "CAPABILITIES": liveData,
                 "APP_RULES": appSection, "RULES": rules, "LANGUAGE": language.instructionName,
-                "MAX_SIZE": describeLimit(kb: min(maxKB, ArtifactOutputBudget.maxKB)),
+                "MAX_SIZE": "\(ArtifactOutputBudget.clampedKB(maxKB)) KB",
             ])
             // The app reads the answer by this format, so a template that leaves it out gets it back.
             if !template.contains("{{OUTPUT_FORMAT}}") { text += "\n\n" + outputFormat }
