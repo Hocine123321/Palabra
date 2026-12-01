@@ -15,9 +15,7 @@ final class PersistenceUITests: XCTestCase {
         field.typeText("persistente")
         addApp.buttons["addWordButton"].tap()
 
-        let saveButton = addApp.buttons["Save"]
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 5))
-        saveButton.tap()
+        addApp.openQueuedWord("persistente")
         XCTAssertTrue(addApp.buttons["Example Paragraphs"].waitForExistence(timeout: 5))
         addApp.terminate()
 

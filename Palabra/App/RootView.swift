@@ -75,7 +75,10 @@ struct RootView: View {
         // time the app returns to the foreground (a drain already in
         // progress, or an empty queue, makes this a no-op).
         .task { environment.queueProcessor.drain(environment: environment) }
-        .task { await environment.migrateLegacyPronunciation() }
+        .task {
+            await environment.migrateLegacyPronunciation()
+            await backfillPronunciation()
+        }
         .task { await environment.mirrorSyncIfEnabled() }
         .task { SpotlightIndexer.reindex(environment.repository.wordSummaries()) }
         .task { await ReminderScheduler.reschedule(environment: environment) }
@@ -85,6 +88,7 @@ struct RootView: View {
                 refreshDueBadge()
                 consumeIntent()
                 Task { await environment.mirrorSyncIfEnabled() }
+                Task { await backfillPronunciation() }
             } else if newPhase == .background {
                 // Fresh numbers for the reminder, and a current index for iOS search.
                 SpotlightIndexer.reindex(environment.repository.wordSummaries())
@@ -121,6 +125,14 @@ struct RootView: View {
         case .openStudy:
             environment.router.openStudy()
         }
+    }
+
+    /// Not under UI tests: the stub answers would add audio to seeded words behind the tests' backs.
+    private func backfillPronunciation() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-UITestStub") { return }
+        #endif
+        await environment.backfillPronunciation()
     }
 
     private func refreshDueBadge() {

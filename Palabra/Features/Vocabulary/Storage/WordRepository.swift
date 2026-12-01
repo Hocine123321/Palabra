@@ -147,6 +147,8 @@ final class SwiftDataWordRepository: WordRepository {
         guard let word = fetchByID(id) else { return }
         word.category = category
         word.tags = tags
+        // The library remembers what it drew by this stamp: without it a changed tag would not show.
+        word.updatedAt = Date()
         Persistence.save(context)
     }
 
@@ -155,6 +157,7 @@ final class SwiftDataWordRepository: WordRepository {
             guard let placement = placements[word.id] else { continue }
             word.category = placement.category
             word.tags = placement.tags
+            word.updatedAt = Date()
         }
         Persistence.save(context)
     }
@@ -163,6 +166,7 @@ final class SwiftDataWordRepository: WordRepository {
         for word in allWords() {
             word.category = nil
             word.tags = []
+            word.updatedAt = Date()
         }
         Persistence.save(context)
     }

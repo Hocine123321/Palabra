@@ -97,6 +97,8 @@ struct PronunciationNotice: View {
 
     private func message(for error: AIError) -> String {
         switch error {
+        case .missingAPIKey:
+            return "Pronunciation needs a Google Gemini key. In Settings, switch to Google Gemini and add one; you can switch back after."
         case .noModelSelected:
             return "Choose a pronunciation model in Settings."
         case .modelUnavailable:

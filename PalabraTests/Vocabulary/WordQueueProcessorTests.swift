@@ -251,6 +251,59 @@ final class WordQueueProcessorTests: XCTestCase {
         XCTAssertEqual(items.first { $0.inputWord == "comer" }?.status, .failed, "failed for another reason: left for the person")
     }
 
+    func testAFailingWordDoesNotHoldUpTheOthers() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        client.generateWordScript = [.failure(.serverError(500)), .success(content(word: "comer")), .success(content(word: "hablar"))]
+        env.wordQueue.enqueue(inputWord: "hablar", mode: .new, language: .english)
+        env.wordQueue.enqueue(inputWord: "comer", mode: .new, language: .english)
+        let order = Box<[String]>([])
+
+        // The pause only passes once the second word is in the library, if the queue went on to it.
+        let processor = WordQueueProcessor(retryDelay: 3, sleep: { _ in
+            await MainActor.run { if order.value.isEmpty { order.value = env.repository.allWords().map(\.spanish) } }
+        })
+        processor.drain(environment: env)
+        await waitUntilDone(processor)
+
+        XCTAssertEqual(order.value, ["comer"])
+        XCTAssertEqual(Set(env.repository.allWords().map(\.spanish)), ["comer", "hablar"])
+        XCTAssertTrue(env.wordQueue.allItems().isEmpty)
+    }
+
+    func testAQueuedWordAlreadyInTheLibraryIsDroppedNotOverwritten() async {
+        let (env, client) = makeEnvironment()
+        await selectModel(env, client)
+        env.repository.insert(spanish: "hablar", key: "hablar", searchKey: "hablar", content: content(word: "hablar"), rawJSON: Data("old".utf8))
+        client.generateWordResult = .success(content(word: "hablar"))
+        env.wordQueue.enqueue(inputWord: "Hablar", mode: .new, language: .english)
+
+        let processor = WordQueueProcessor(sleep: { _ in })
+        processor.drain(environment: env)
+        await waitUntilDone(processor)
+
+        XCTAssertEqual(client.generateWordCallCount, 0, "no request is spent on a saved word")
+        XCTAssertTrue(env.wordQueue.allItems().isEmpty)
+        XCTAssertEqual(env.repository.allWords().first?.rawJSON, Data("old".utf8))
+    }
+
+    func testQueueingTheSameWordTwiceKeepsOneRequest() {
+        let (env, _) = makeEnvironment(connectivity: InstantConnectivity(isConnected: false))
+        env.queueWord("hablar")
+        env.queueWord("Hablar")
+        env.queueProcessor.cancel()
+        XCTAssertEqual(env.wordQueue.allItems().map(\.inputWord), ["hablar"])
+    }
+
+    func testQueueingAFailedWordTriesItAgain() {
+        let (env, _) = makeEnvironment(connectivity: InstantConnectivity(isConnected: false))
+        let item = env.wordQueue.enqueue(inputWord: "hablar", mode: .new, language: .english)
+        env.wordQueue.markFailed(id: item.id, lastError: "x")
+        env.queueWord("hablar")
+        env.queueProcessor.cancel()
+        XCTAssertEqual(env.wordQueue.allItems().map(\.status), [.pending])
+    }
+
     func testDrainResetsItemOrphanedAsProcessingByAPreviousLaunch() async {
         let (env, client) = makeEnvironment()
         await selectModel(env, client)

@@ -15,6 +15,7 @@ extension AIError {
         case .malformedResponse, .validationFailed: return "The reply was incomplete"
         case .invalidAPIKey: return "Key rejected"
         case .permissionDenied: return "Key not allowed"
+        case .imagesUnsupported: return "No image support"
         default: return "Something went wrong"
         }
     }
@@ -30,6 +31,7 @@ extension AIError {
         case .serverError: return "The provider's servers are struggling"
         case .modelUnavailable: return "Your chosen model is gone"
         case .blocked: return "The request was blocked"
+        case .imagesUnsupported: return "This model can't read images"
         default: return "This didn't work"
         }
     }
@@ -49,7 +51,7 @@ extension AIError {
     /// can fix (key, quota, model, blocked content) don't mention attempts.
     var mentionsAttempts: Bool {
         switch self {
-        case .quotaExhausted, .invalidAPIKey, .permissionDenied, .modelUnavailable, .blocked: return false
+        case .quotaExhausted, .invalidAPIKey, .permissionDenied, .modelUnavailable, .blocked, .imagesUnsupported: return false
         default: return true
         }
     }
@@ -73,6 +75,8 @@ extension AIError {
             return "This is usually temporary on the provider's side. Waiting longer between tries often works."
         case .modelUnavailable:
             return "Your chosen model no longer exists. Choose another one in Settings."
+        case .imagesUnsupported:
+            return "Pick a model that accepts images, or have photos read as text on this phone."
         case .blocked:
             return "The provider's safety filter blocked this. Trying again won't change that."
         default:
@@ -83,7 +87,7 @@ extension AIError {
     var settingsButtonTitle: String {
         switch self {
         case .quotaExhausted, .rateLimited: return "Add a Backup Key"
-        case .modelUnavailable, .noModelSelected: return "Choose a Model"
+        case .modelUnavailable, .noModelSelected, .imagesUnsupported: return "Choose a Model"
         default: return "Open Settings"
         }
     }

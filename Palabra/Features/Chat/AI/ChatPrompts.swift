@@ -5,7 +5,7 @@ enum ChatPrompts {
     static let actionLinePrefix = "  ["
     static let transcriptBudget = 48_000
 
-    static func systemInstruction(manual: String, language: SupportedLanguage, linkedWord: (id: UUID, title: String)?, settings: AssistantSettings = .default, autoApplies: Bool = false, hasPhoto: Bool = false, hasPhotoText: Bool = false) -> String {
+    static func systemInstruction(manual: String, language: SupportedLanguage, linkedWord: (id: UUID, title: String)?, settings: AssistantSettings = .default, autoApplies: Bool = false, hasPhoto: Bool = false, photoCount: Int = 1, hasPhotoText: Bool = false) -> String {
         var text = """
         You are the assistant inside Palabra, an iPhone app for learning Spanish vocabulary. You help the user learn Spanish and manage their word library, flashcard decks and review list.
 
@@ -36,10 +36,11 @@ enum ChatPrompts {
             text += "\n\nThe user opened this chat from the word \"\(linkedWord.title)\" (id \(linkedWord.id.uuidString)). Questions without another subject are about that word; call library.word with that id when you need its full explanation."
         }
         if hasPhoto {
-            text += "\n\nThe user's latest photo is attached to this request (for example a page of a Spanish book). Read the Spanish words and phrases on it. List the useful words you find (skip very common ones unless asked) with a short meaning each, and offer to add them to the library with the words capability; when there are many, propose the most useful ten or so and ask. Never invent words that are not in the photo, and say so plainly when the photo is unreadable."
+            let subject = photoCount > 1 ? "The user's latest photos (\(photoCount), in order) are attached" : "The user's latest photo is attached"
+            text += "\n\n\(subject) to this request (for example pages of a Spanish book). Read the Spanish words and phrases there. List the useful words you find (skip very common ones unless asked) with a short meaning each, and offer to add them to the library with the words capability; when there are many, propose the most useful ten or so and ask. Never invent words that are not in the pictures, and say so plainly when one is unreadable."
         }
         if hasPhotoText {
-            text += "\n\nThe user attached a photo. It was read on their phone and only the text it found is in the conversation (after \"[Text read from the photo on the user's phone]\"). That text can contain recognition mistakes, missing words and a jumbled order: use common sense, say so when a part is unclear, and never invent words that are not in it."
+            text += "\n\nThe user attached one or more photos. Each was read on their phone and only the text it found is in the conversation (after \"[Text read from the photo on the user's phone]\"). That text can contain recognition mistakes, missing words and a jumbled order: use common sense, say so when a part is unclear, and never invent words that are not in it."
         }
         return text
     }
@@ -50,7 +51,9 @@ enum ChatPrompts {
         for turn in turns where turn.status == .sent {
             switch turn.role {
             case .user:
-                var block = "USER: " + (turn.thumbnail != nil ? "[photo attached] " : "") + turn.text
+                let count = turn.thumbnails.count
+                let mark = count > 1 ? "[\(count) photos attached] " : (count == 1 ? "[photo attached] " : "")
+                var block = "USER: " + mark + turn.text
                 if let photoText = turn.photoText { block += "\n[Text read from the photo on the user's phone]\n" + photoText }
                 blocks.append(block)
             case .assistant:

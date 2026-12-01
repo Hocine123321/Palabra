@@ -59,9 +59,9 @@ final class ChatPhotoTests: XCTestCase {
         let session = try makeSession(env)
         XCTAssertTrue(session.canAttachPhotos)
         await session.attachPhoto(jpeg())
-        XCTAssertNotNil(session.attachment)
+        XCTAssertEqual(session.attachments.count, 1)
         await session.send()
-        XCTAssertNil(session.attachment)
+        XCTAssertTrue(session.attachments.isEmpty)
         XCTAssertEqual(client.imageCalls.count, 1)
         let call = try XCTUnwrap(client.imageCalls.first)
         XCTAssertEqual(call.image.mimeType, "image/jpeg")
@@ -105,7 +105,7 @@ final class ChatPhotoTests: XCTestCase {
         let (env, _) = await makeEnvironment()
         let session = try makeSession(env)
         await session.attachPhoto(Data([0, 1, 2, 3]))
-        XCTAssertNil(session.attachment)
+        XCTAssertTrue(session.attachments.isEmpty)
         XCTAssertEqual(session.attachmentProblem, "That photo could not be read.")
         session.removeAttachment()
         XCTAssertNil(session.attachmentProblem)
@@ -121,6 +121,99 @@ final class ChatPhotoTests: XCTestCase {
         await session.attachPhoto(jpeg())
         await session.send()
         XCTAssertEqual(session.turns.count, 2)
+    }
+
+    func testSeveralPhotosGoTogetherInOrder() async throws {
+        let (env, client) = await makeEnvironment()
+        client.imageResult = .success("Two pages.")
+        let session = try makeSession(env)
+        await session.attachPhoto(jpeg(side: 500))
+        await session.attachPhoto(jpeg(side: 700))
+        XCTAssertEqual(session.attachments.count, 2)
+        let sent = session.attachments.map(\.image)
+        await session.send("read both")
+        let call = try XCTUnwrap(client.imageCalls.first)
+        XCTAssertEqual(call.images, sent)
+        XCTAssertTrue(call.prompt.contains("[2 photos attached] read both"), call.prompt)
+        XCTAssertTrue(call.systemInstruction.contains("latest photos (2, in order)"), call.systemInstruction)
+        XCTAssertEqual(session.turns.first?.thumbnails.count, 2)
+    }
+
+    func testNoMoreThanEightPhotosAndOneCanBeRemoved() async throws {
+        let (env, _) = await makeEnvironment()
+        let session = try makeSession(env)
+        for _ in 0..<ChatLimits.maxPhotos { await session.attachPhoto(jpeg(side: 100)) }
+        await session.attachPhoto(jpeg(side: 100))
+        XCTAssertEqual(session.attachments.count, 8)
+        XCTAssertEqual(session.attachmentProblem, "You can attach up to 8 photos.")
+        let removed = try XCTUnwrap(session.attachments.first).id
+        session.removeAttachment(removed)
+        XCTAssertEqual(session.attachments.count, 7)
+        XCTAssertFalse(session.attachments.contains { $0.id == removed })
+        XCTAssertNil(session.attachmentProblem)
+    }
+
+    private func textOnlyCheck(reading: Result<String, RecognitionError>) async -> (ChatSession, [String], [Int]) {
+        final class Log { var plain: [String] = []; var withImages: [Int] = []; var readsImages = true }
+        let log = Log()
+        let repository = SwiftDataChatRepository.inMemory()
+        let conversation = repository.create(title: ChatConversation.defaultTitle, wordID: nil, turns: [], now: Date())
+        let session = ChatSession(
+            conversation: conversation, repository: repository, registry: CapabilityRegistry([]),
+            language: { .english },
+            generateWithImage: { _, _, images in log.withImages.append(images.count); return .success("seen") },
+            readPhotoOnDevice: { _ in reading },
+            modelReadsImages: { log.readsImages },
+            generate: { prompt, _ in log.plain.append(prompt); return .success("ok") }
+        )
+        await session.attachPhoto(jpeg())
+        await session.send("what is this?")
+        // The person switches to a model that takes no pictures.
+        log.readsImages = false
+        await session.send("and now?")
+        return (session, log.plain, log.withImages)
+    }
+
+    func testSwitchingToATextOnlyModelReadsTheStoredPhotoHere() async {
+        let (session, plain, withImages) = await textOnlyCheck(reading: .success("la mesa"))
+        XCTAssertEqual(withImages, [1], "only the first message carried the photo")
+        XCTAssertEqual(plain.count, 1)
+        XCTAssertTrue(plain.first?.contains("la mesa") == true)
+        XCTAssertEqual(session.turns.first?.photoText, "la mesa")
+    }
+
+    func testSwitchingToATextOnlyModelWithAWordlessPhotoStillAnswers() async {
+        let (session, plain, withImages) = await textOnlyCheck(reading: .failure(.nothingFound))
+        XCTAssertEqual(withImages, [1])
+        XCTAssertEqual(plain.count, 1)
+        XCTAssertEqual(session.turns.last?.text, "ok")
+    }
+
+    func testARefusedPhotoIsReadHereAndAskedAgain() async {
+        final class Log { var plain: [String] = [] }
+        let log = Log()
+        let repository = SwiftDataChatRepository.inMemory()
+        let conversation = repository.create(title: ChatConversation.defaultTitle, wordID: nil, turns: [], now: Date())
+        var settings = AssistantSettings()
+        settings.photoReading = .model
+        let session = ChatSession(
+            conversation: conversation, repository: repository, registry: CapabilityRegistry([]),
+            language: { .english }, settings: { settings },
+            generateWithImage: { _, _, _ in .failure(.imagesUnsupported) },
+            readPhotoOnDevice: { _ in .success("el perro") },
+            generate: { prompt, _ in log.plain.append(prompt); return .success("Es un perro.") }
+        )
+        await session.attachPhoto(jpeg())
+        await session.send("what is this?")
+        XCTAssertEqual(log.plain.count, 1)
+        XCTAssertTrue(log.plain.first?.contains("el perro") == true)
+        XCTAssertEqual(session.turns.last?.text, "Es un perro.")
+    }
+
+    func testSeveralPhotosReadOnThePhoneAreNumbered() {
+        XCTAssertEqual(ChatSession.combinedText([.success("uno"), .success("dos")]), "[Photo 1]\nuno\n\n[Photo 2]\ndos")
+        XCTAssertEqual(ChatSession.combinedText([.success("solo")]), "solo")
+        XCTAssertNil(ChatSession.combinedText([.failure(.nothingFound)]))
     }
 
     func testThumbnailSurvivesSavingAndOldTurnsStillDecode() throws {

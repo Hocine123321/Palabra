@@ -91,7 +91,7 @@ final class ErrorStrategyTests: XCTestCase {
     }
 
     func testEveryErrorHasHelpfulGuidance() {
-        let all: [AIError] = [.missingAPIKey, .noModelSelected, .modelUnavailable("m"), .offline, .timeout, .invalidAPIKey, .permissionDenied, .rateLimited, .quotaExhausted, .serverError(500), .blocked(nil), .truncated, .malformedResponse, .validationFailed([]), .emptyCatalogue, .cancelled, .unknown(nil, "")]
+        let all: [AIError] = [.missingAPIKey, .noModelSelected, .modelUnavailable("m"), .offline, .timeout, .invalidAPIKey, .permissionDenied, .rateLimited, .quotaExhausted, .serverError(500), .blocked(nil), .truncated, .malformedResponse, .validationFailed([]), .emptyCatalogue, .imagesUnsupported, .cancelled, .unknown(nil, "")]
         for error in all {
             XCTAssertFalse(error.headline.isEmpty)
             XCTAssertFalse(error.shortReason.isEmpty)

@@ -32,6 +32,8 @@ struct OrganizerSettings: Codable, Equatable, Sendable {
     var customInstructions: String = ""
     /// Show tag chips under words in the list layout.
     var showTagsInList: Bool = true
+    /// Months, weekdays, numbers and other series are shown in their natural order (on-device, no AI).
+    var smartOrder: Bool = true
 
     static let `default` = OrganizerSettings()
 
@@ -48,5 +50,6 @@ struct OrganizerSettings: Codable, Equatable, Sendable {
         maxTagsPerWord = min(6, max(1, try c.decodeIfPresent(Int.self, forKey: .maxTagsPerWord) ?? d.maxTagsPerWord))
         customInstructions = try c.decodeIfPresent(String.self, forKey: .customInstructions) ?? d.customInstructions
         showTagsInList = try c.decodeIfPresent(Bool.self, forKey: .showTagsInList) ?? d.showTagsInList
+        smartOrder = try c.decodeIfPresent(Bool.self, forKey: .smartOrder) ?? d.smartOrder
     }
 }

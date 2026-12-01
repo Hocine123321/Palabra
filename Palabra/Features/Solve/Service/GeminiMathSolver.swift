@@ -279,6 +279,7 @@ struct GeminiMathSolver: MathSolver {
         case .rateLimited, .quotaExhausted: return .rateLimited
         case .missingAPIKey, .noModelSelected, .modelUnavailable, .invalidAPIKey, .permissionDenied, .emptyCatalogue: return .missingKey
         case .blocked: return .noResult(suggestions: [])
+        case .imagesUnsupported: return .imagesUnsupported
         case .truncated, .malformedResponse, .validationFailed: return .malformed
         }
     }

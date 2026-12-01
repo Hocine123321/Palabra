@@ -172,6 +172,65 @@ final class PronunciationServiceTests: XCTestCase {
         XCTAssertNil(env.selectedTTSModelID)
     }
 
+    func testSpeechIsRetriedWhenAnotherProviderIsActive() async {
+        let mock = MockAIClient()
+        let env = AppEnvironment(
+            ai: mock,
+            repository: repository,
+            catalogue: ModelCatalogue(cacheDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            ttsCatalogue: ModelCatalogue(cacheFileName: "TTSModelCatalogue.json", filter: TTSModelFilter.apply, cacheDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            keychain: keychain,
+            settings: SettingsStore(defaults: UserDefaults(suiteName: "pron-\(UUID().uuidString)") ?? .standard),
+            wordQueue: SwiftDataWordQueueRepository(context: ModelContext(container)),
+            resilient: true,
+            connectivity: InstantConnectivity(),
+            sleep: { _ in }
+        )
+        env.saveAPIKey("AIzaSyExampleKey1234")
+        env.activeProvider = .groq
+        mock.listModelsResult = .success([ttsModel])
+        let audio = WAVAudio.wav(fromPCM: Data([7, 8]), sampleRate: 24000, channels: 1, bitsPerSample: 16)
+        mock.synthesizeSpeechScript = [.failure(.serverError(503)), .success(audio)]
+        let word = repository.insert(spanish: "hablar", key: "hablar", searchKey: "hablar", content: sampleContent(), rawJSON: Data())
+
+        await env.pronunciation.generate(for: word, using: env, quiet: true)
+
+        XCTAssertEqual(mock.speechCalls.count, 2)
+        XCTAssertEqual(repository.pronunciation(id: word.id), audio)
+    }
+
+    func testBackfillGivesEveryWordWithoutAudioItsClip() async {
+        let mock = MockAIClient()
+        let env = makeEnvironment(ai: mock)
+        env.saveAPIKey("AIzaSyExampleKey1234")
+        mock.listModelsResult = .success([ttsModel])
+        let audio = WAVAudio.wav(fromPCM: Data([1]), sampleRate: 24000, channels: 1, bitsPerSample: 16)
+        mock.synthesizeSpeechResult = .success(audio)
+        let done = repository.insert(spanish: "uno", key: "uno", searchKey: "uno", content: sampleContent(word: "uno"), rawJSON: Data())
+        repository.updatePronunciation(id: done.id, audio: audio)
+        let missing = repository.insert(spanish: "dos", key: "dos", searchKey: "dos", content: sampleContent(word: "dos"), rawJSON: Data())
+
+        await env.backfillPronunciation()
+
+        XCTAssertEqual(mock.speechCalls, ["dos"])
+        XCTAssertTrue(repository.hasPronunciation(id: missing.id))
+    }
+
+    func testBackfillStopsAtARateLimit() async {
+        let mock = MockAIClient()
+        let env = makeEnvironment(ai: mock)
+        env.saveAPIKey("AIzaSyExampleKey1234")
+        mock.listModelsResult = .success([ttsModel])
+        mock.synthesizeSpeechResult = .failure(.rateLimited)
+        for word in ["uno", "dos", "tres"] {
+            repository.insert(spanish: word, key: word, searchKey: word, content: sampleContent(word: word), rawJSON: Data())
+        }
+
+        await env.backfillPronunciation()
+
+        XCTAssertEqual(mock.speechCalls.count, 1)
+    }
+
     func testRequestPronunciationIfConfiguredDoesNothingWithoutAPIKey() {
         let mock = MockAIClient()
         let env = makeEnvironment(ai: mock)

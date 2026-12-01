@@ -377,7 +377,7 @@ final class ChatPhotoReadingTests: XCTestCase {
         await session.send()
         XCTAssertTrue(session.turns.isEmpty)
         XCTAssertTrue(log.plain.isEmpty && log.withImage.isEmpty)
-        XCTAssertNotNil(session.attachment, "the photo stays so the person can retake it or change the setting")
+        XCTAssertFalse(session.attachments.isEmpty, "the photo stays so the person can retake it or change the setting")
         XCTAssertEqual(session.draft, "read this")
         XCTAssertEqual(session.attachmentProblem, RecognitionError.nothingFound.userMessage)
         XCTAssertEqual(session.phase, .idle)

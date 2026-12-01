@@ -26,7 +26,15 @@ final class MockAIClient: AIClient, @unchecked Sendable {
         return generateWordResult
     }
     func sendChat(apiKey: String, model: AIModel, word: WordContent, history: [ChatMessage], newMessage: String, language: SupportedLanguage) async -> Result<String, AIError> { sendChatResult }
-    func synthesizeSpeech(_ text: String, apiKey: String, model: AIModel) async -> Result<Data, AIError> { synthesizeSpeechResult }
+    /// Every text sent to be spoken, in order.
+    private(set) var speechCalls: [String] = []
+    /// When non-empty, consumed in order before falling back to `synthesizeSpeechResult`.
+    var synthesizeSpeechScript: [Result<Data, AIError>] = []
+    func synthesizeSpeech(_ text: String, apiKey: String, model: AIModel) async -> Result<Data, AIError> {
+        speechCalls.append(text)
+        if !synthesizeSpeechScript.isEmpty { return synthesizeSpeechScript.removeFirst() }
+        return synthesizeSpeechResult
+    }
     /// Every `generateJSON` call, in order — lets tests assert what was actually sent.
     private(set) var generateJSONCalls: [(prompt: String, systemInstruction: String, schema: [String: Any]?)] = []
     /// When non-empty, `generateJSON` consumes these in order before falling back to `generateJSONResult`.
@@ -37,10 +45,10 @@ final class MockAIClient: AIClient, @unchecked Sendable {
         return generateJSONResult
     }
     /// Every photo call: lets tests assert what was sent with the picture.
-    private(set) var imageCalls: [(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?)] = []
+    private(set) var imageCalls: [(prompt: String, image: AIImage, images: [AIImage], systemInstruction: String, schema: [String: Any]?)] = []
     var imageResult: Result<String, AIError> = .success(#"{"found":true,"text":"x"}"#)
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        imageCalls.append((prompt, image, systemInstruction, schema))
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        imageCalls.append((prompt, images.first ?? AIImage(data: Data(), mimeType: ""), images, systemInstruction, schema))
         return imageResult
     }
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError> {

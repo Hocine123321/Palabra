@@ -83,11 +83,11 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
     }
 
     func generateJSON(prompt: String, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await structured(prompt: prompt, image: nil, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+        await structured(prompt: prompt, images: [], systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
     }
 
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await structured(prompt: prompt, image: image, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        await structured(prompt: prompt, images: images, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
     }
 
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError> {
@@ -112,7 +112,7 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
 
     /// The schema Gemini takes as a `responseSchema` has no equivalent here, so it is described to the model in words and
     /// the reply is requested as a JSON object; a model that refuses JSON mode is asked again without it.
-    private func structured(prompt: String, image: AIImage?, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+    private func structured(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
         let maxTokens = GeminiClient.structuredMaxTokens(model: model, requested: ArtifactOutputBudget.requestedTokens)
         let timeout = GeminiClient.structuredTimeout(maxTokens: maxTokens)
         var system = systemInstruction
@@ -122,14 +122,12 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
             jsonObject = (schema["type"] as? String)?.uppercased() == "OBJECT"
         }
         var user: [String: Any] = message("user", prompt)
-        if let image {
-            user = [
-                "role": "user",
-                "content": [
-                    ["type": "image_url", "image_url": ["url": "data:\(image.mimeType);base64,\(image.data.base64EncodedString())"]],
-                    ["type": "text", "text": prompt],
-                ] as [[String: Any]],
-            ]
+        if !images.isEmpty {
+            var content: [[String: Any]] = images.map { image in
+                ["type": "image_url", "image_url": ["url": "data:\(image.mimeType);base64,\(image.data.base64EncodedString())"]]
+            }
+            content.append(["type": "text", "text": prompt])
+            user = ["role": "user", "content": content]
         }
         let messages = [message("system", system), user]
         let result = await completeJSON(model: model, apiKey: apiKey, messages: messages, temperature: temperature, maxTokens: maxTokens, jsonObject: jsonObject, timeout: timeout)
@@ -213,7 +211,8 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         authorize(&request, apiKey: apiKey)
         request.httpBody = data
-        switch await perform(request, model: model) {
+        let sentImages = messages.contains { $0["content"] is [[String: Any]] }
+        switch await perform(request, model: model, sentImages: sentImages) {
         case .failure(let error): return .failure(error)
         case .success(let reply): return extractText(from: reply)
         }
@@ -221,7 +220,7 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
 
     static let maxResponseBytes = 24 * 1024 * 1024
 
-    private func perform(_ request: URLRequest, model: AIModel? = nil) async -> Result<Data, AIError> {
+    private func perform(_ request: URLRequest, model: AIModel? = nil, sentImages: Bool = false) async -> Result<Data, AIError> {
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .failure(.unknown(nil, "No HTTP response")) }
@@ -229,11 +228,11 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
                 guard data.count <= Self.maxResponseBytes else { return .failure(.malformedResponse) }
                 // OpenRouter reports some failures with a 200 and an `error` object.
                 if let body = try? JSONDecoder().decode(CompletionResponse.self, from: data), let failure = body.error, body.choices == nil {
-                    return .failure(mapError(status: failure.code ?? 500, message: failure.message ?? "", retryAfter: nil, model: model))
+                    return .failure(mapError(status: failure.code ?? 500, message: failure.message ?? "", retryAfter: nil, model: model, sentImages: sentImages))
                 }
                 return .success(data)
             }
-            return .failure(mapError(status: http.statusCode, message: errorMessage(in: data), retryAfter: http.value(forHTTPHeaderField: "Retry-After"), model: model))
+            return .failure(mapError(status: http.statusCode, message: errorMessage(in: data), retryAfter: http.value(forHTTPHeaderField: "Retry-After"), model: model, sentImages: sentImages))
         } catch let urlError as URLError {
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .internationalRoamingOff, .callIsActive:
@@ -253,8 +252,10 @@ final class OpenAICompatibleClient: AIClient, RetryHintProviding, @unchecked Sen
         (try? JSONDecoder().decode(CompletionResponse.self, from: data))?.error?.message ?? ""
     }
 
-    func mapError(status: Int, message: String, retryAfter: String?, model: AIModel?) -> AIError {
+    func mapError(status: Int, message: String, retryAfter: String?, model: AIModel?, sentImages: Bool = false) -> AIError {
         let lower = message.lowercased()
+        // Checked first: OpenRouter says "no endpoints support image input" with a 404, which is not a missing model.
+        if sentImages, [400, 404, 415, 422].contains(status), AIError.saysImagesAreRefused(message) { return .imagesUnsupported }
         switch status {
         case 401:
             return .invalidAPIKey

@@ -15,8 +15,8 @@ protocol AIClient: Sendable {
     /// and returns the raw JSON text. Callers decode and validate it themselves.
     /// New tools should build on this instead of adding feature-specific methods.
     func generateJSON(prompt: String, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError>
-    /// Like `generateJSON`, with one photo attached. Used to read a problem from a picture.
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError>
+    /// Like `generateJSON`, with photos attached (in order). Used to read pages and problems from pictures.
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError>
     /// Places a batch of saved words into sections and tags them.
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError>
 }
@@ -35,6 +35,11 @@ protocol RetryHintProviding: Sendable {
 }
 
 extension AIClient {
+    /// One photo.
+    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        await generateJSON(prompt: prompt, images: [image], systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+    }
+
     func generateWord(_ input: String, apiKey: String, model: AIModel) async -> Result<WordContent, AIError> {
         await generateWord(input, apiKey: apiKey, model: model, language: .english)
     }

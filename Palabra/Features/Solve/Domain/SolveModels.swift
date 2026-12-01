@@ -147,6 +147,8 @@ enum SolveError: Error, Equatable {
     case unreadablePhoto
     /// Gemini looked at the photo but gave no answer.
     case unsolvedPhoto
+    /// The chosen model takes no pictures.
+    case imagesUnsupported
 
     /// A localization key (shown through `LocalizedStringKey`).
     var userMessage: String {
@@ -161,6 +163,7 @@ enum SolveError: Error, Equatable {
         case .malformed: return "The solver sent an answer the app couldn't read."
         case .unreadablePhoto: return "No problem found in the photo. Get closer or add light."
         case .unsolvedPhoto: return "The AI couldn't solve this photo. Try a clearer one, or type the problem."
+        case .imagesUnsupported: return "This model can't read images. Choose another model, or read the problem as text."
         }
     }
 }

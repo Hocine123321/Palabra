@@ -18,6 +18,7 @@ struct VocabularyLibraryView: View {
     @AppStorage("libraryKind") private var kindRaw = LibraryKind.all.rawValue
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(PinnedWords.key) private var pinnedRaw = ""
+    @AppStorage(CollapsedSections.key) private var collapsedRaw = ""
     @State private var duplicateCandidate: Word?
     /// Deleted words stay hidden (and restorable) for a few seconds before they are removed for good.
     @State private var hiddenIDs: Set<UUID> = []
@@ -49,6 +50,7 @@ struct VocabularyLibraryView: View {
                 if !queuedItems.isEmpty {
                     QueuedWordsBanner(
                         items: queuedItems,
+                        isOnline: environment.connectivity.isConnected,
                         onRetry: { id in
                             environment.wordQueue.markPending(id: id, attempts: 0, lastError: nil)
                             environment.queueProcessor.drain(environment: environment)
@@ -116,6 +118,20 @@ struct VocabularyLibraryView: View {
                     Picker("Sort", selection: $sortRaw) {
                         ForEach(LibrarySort.allCases) { option in
                             Label(LocalizedStringKey(option.title), systemImage: option.systemImage).tag(option.rawValue)
+                        }
+                    }
+                    Toggle(isOn: Binding(
+                        get: { environment.organizerSettings.smartOrder },
+                        set: { environment.organizerSettings.smartOrder = $0 }
+                    )) {
+                        Label("Smart Order", systemImage: "list.number")
+                    }
+                    if showSections {
+                        Button { setAllSections(collapsed: true, from: shown) } label: {
+                            Label("Collapse All Sections", systemImage: "rectangle.compress.vertical")
+                        }
+                        Button { setAllSections(collapsed: false, from: shown) } label: {
+                            Label("Expand All Sections", systemImage: "rectangle.expand.vertical")
                         }
                     }
                     Button {
@@ -196,6 +212,11 @@ struct VocabularyLibraryView: View {
         }
     }
 
+    private func setAllSections(collapsed: Bool, from shown: [Word]) {
+        let titles = LibrarySections.group(shown, order: environment.organizerSettings.sectionOrder, unorganizedTitle: "Not organized yet").map(\.title)
+        Motion.animate(Motion.standard) { collapsedRaw = collapsed ? CollapsedSections.encode(Set(titles)) : "" }
+    }
+
     private struct SpellPrompt {
         let original: String
         let suggestion: String
@@ -228,15 +249,17 @@ struct VocabularyLibraryView: View {
             kind: kindRaw,
             tag: selectedTag,
             hidden: hiddenIDs,
-            pinned: pinnedRaw
+            pinned: pinnedRaw,
+            smartOrder: environment.organizerSettings.smartOrder
         )
         if derived.shownKey == key { return derived.shown }
-        let shown = sort.apply(words.filter { word in
+        var shown = sort.apply(words.filter { word in
             !hiddenIDs.contains(word.id)
                 && kind.includes(word)
                 && LibrarySections.matches(word, query: searchText)
                 && (selectedTag.map { tag in word.tags.contains(tag) } ?? true)
         })
+        if environment.organizerSettings.smartOrder { shown = SmartOrder.apply(shown, text: \.spanish) }
         let result = PinnedWords.floated(shown, pinned: pinnedIDs, id: \.id)
         derived.shownKey = key
         derived.shown = result
@@ -354,9 +377,11 @@ struct VocabularyLibraryView: View {
         startFlow(word)
     }
 
+    /// A new word goes to the queue, which saves it to the library when the AI answers: nothing to wait for here, and
+    /// nothing lost if the app is left or the request fails.
     private func startFlow(_ word: String) {
-        guard activeFlow == nil else { return }
-        activeFlow = AddWordFlow(inputWord: word, mode: .new, environment: environment)
+        environment.queueWord(word)
+        savedCount += 1
         inputText = ""
     }
 
@@ -415,6 +440,7 @@ final class LibraryDerived {
         var tag: String?
         var hidden: Set<UUID>
         var pinned: String
+        var smartOrder: Bool
     }
 
     struct TagKey: Equatable {

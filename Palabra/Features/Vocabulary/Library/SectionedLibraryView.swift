@@ -9,7 +9,8 @@ struct SectionedLibraryView: View {
     var onSelect: (Word) -> Void
     var onDeleteRequest: (Word) -> Void
 
-    @State private var collapsed: Set<String> = []
+    @AppStorage(CollapsedSections.key) private var collapsedRaw = ""
+    private var collapsed: Set<String> { CollapsedSections.decode(collapsedRaw) }
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg, pinnedViews: []) {
@@ -31,9 +32,7 @@ struct SectionedLibraryView: View {
     private func header(_ section: LibrarySections.Section) -> some View {
         let isCollapsed = collapsed.contains(section.title)
         return Button {
-            Motion.animate(Motion.standard) {
-                if isCollapsed { collapsed.remove(section.title) } else { collapsed.insert(section.title) }
-            }
+            Motion.animate(Motion.standard) { collapsedRaw = CollapsedSections.toggled(section.title, in: collapsedRaw) }
         } label: {
             HStack(spacing: Theme.Spacing.sm) {
                 Image(systemName: "chevron.down")

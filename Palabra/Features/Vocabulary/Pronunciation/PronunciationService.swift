@@ -42,14 +42,17 @@ final class PronunciationService {
             statuses[word.id] = .failed(environment.selectedTTSModelID == nil ? .noModelSelected : .modelUnavailable(environment.selectedTTSModelID ?? ""))
             return
         }
-        // Speech is Gemini's alone. With another provider active the retry layer's backup key would be that provider's, so the
-        // plain client is used.
-        let speaker: AIClient = environment.activeProvider == .gemini ? (quiet ? environment.backgroundAI : environment.ai) : environment.rawAI
+        // Speech is Gemini's alone. With another provider active the main retry layer's backup key would be that
+        // provider's, so speech has a retry layer of its own.
+        let usesMainLayer = environment.activeProvider == .gemini
+        let speaker: AIClient = usesMainLayer ? (quiet ? environment.backgroundAI : environment.ai) : environment.speechAI
         switch await speaker.synthesizeSpeech(word.content.word, apiKey: apiKey, model: model) {
         case .success(let audio):
             environment.repository.updatePronunciation(id: word.id, audio: audio)
             statuses[word.id] = .idle
         case .failure(let error):
+            // The main layer logs its own failures; the speech layer's log is not shown, so they are noted here.
+            if !usesMainLayer { environment.resilience.record(what: "Pronunciation", error: error, outcome: "Stopped") }
             statuses[word.id] = .failed(error)
         }
     }

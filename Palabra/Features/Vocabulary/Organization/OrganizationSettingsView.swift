@@ -24,6 +24,14 @@ struct OrganizationSettingsView: View {
             .themedSection()
 
             Section {
+                Toggle("Smart Order", isOn: $env.organizerSettings.smartOrder)
+                NavigationLink("Manage Sections") { ManageSectionsView() }
+            } footer: {
+                Text("Smart Order puts months, weekdays, seasons, numbers and other series in their natural order, on this phone, with no AI request.")
+            }
+            .themedSection()
+
+            Section {
                 Toggle("Organize New Words Automatically", isOn: $env.organizerSettings.autoOrganizeNewWords)
             } footer: {
                 Text("When on, each word you save gets a section and tags right away. It costs one small extra request per word.")

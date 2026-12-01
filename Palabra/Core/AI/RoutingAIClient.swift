@@ -63,8 +63,10 @@ final class RoutingAIClient: AIClient, RetryHintProviding, @unchecked Sendable {
         await client(for: model).generateJSON(prompt: prompt, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
     }
 
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await client(for: model).generateJSON(prompt: prompt, image: image, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        // A model its provider lists as text-only is not asked: the answer is known.
+        if !images.isEmpty, model.acceptsImages == false { return .failure(.imagesUnsupported) }
+        return await client(for: model).generateJSON(prompt: prompt, images: images, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
     }
 
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError> {

@@ -20,6 +20,8 @@ enum AIError: Error, Equatable, Sendable {
     case malformedResponse
     case validationFailed([String])
     case emptyCatalogue
+    /// The chosen model takes text only, and the request carried a picture.
+    case imagesUnsupported
     /// The request was cancelled by the caller (a screen closed, a task was cancelled). Not a failure of the service.
     case cancelled
     case unknown(Int?, String)
@@ -32,7 +34,7 @@ enum AIError: Error, Equatable, Sendable {
 
     var isRetryable: Bool {
         switch self {
-        case .missingAPIKey, .noModelSelected, .modelUnavailable, .invalidAPIKey, .permissionDenied, .blocked, .cancelled:
+        case .missingAPIKey, .noModelSelected, .modelUnavailable, .invalidAPIKey, .permissionDenied, .blocked, .cancelled, .imagesUnsupported:
             return false
         case .offline, .timeout, .rateLimited, .serverError, .truncated, .malformedResponse, .validationFailed, .emptyCatalogue, .unknown:
             return true
@@ -45,13 +47,22 @@ enum AIError: Error, Equatable, Sendable {
         switch self {
         case .missingAPIKey, .invalidAPIKey, .permissionDenied, .quotaExhausted:
             return .openSettings
-        case .noModelSelected, .modelUnavailable, .emptyCatalogue:
+        case .noModelSelected, .modelUnavailable, .emptyCatalogue, .imagesUnsupported:
             return .chooseModel
         case .offline, .timeout, .rateLimited, .serverError, .truncated, .malformedResponse, .validationFailed, .unknown:
             return .retry
         case .blocked, .cancelled:
             return nil
         }
+    }
+
+    /// A provider's error text saying the model takes no pictures. Only meaningful for a request that carried one.
+    static func saysImagesAreRefused(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return ["support image input", "does not support image", "doesn't support image", "not support images",
+                "image input is not", "images are not supported", "image is not supported", "does not support vision",
+                "vision is not supported", "not a vision model", "not a multimodal", "not multimodal",
+                "content must be a string"].contains(where: lower.contains)
     }
 
     var userMessage: String {
@@ -89,6 +100,8 @@ enum AIError: Error, Equatable, Sendable {
             return "The AI response was incomplete. Try again."
         case .emptyCatalogue:
             return "No usable models were returned."
+        case .imagesUnsupported:
+            return "This model can't read images. Choose a model that can in Settings."
         case .cancelled:
             return "The request was cancelled."
         case .unknown(_, let message):

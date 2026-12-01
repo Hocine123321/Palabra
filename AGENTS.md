@@ -185,11 +185,23 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 
 ## Offline word queue
 
-- Adding or regenerating a word while offline doesn't fail: `AddWordFlow` checks `environment.connectivity.isConnected` before calling the AI, and also treats a `.offline` failure (the connection dropped mid-request and `ResilientAIClient` gave up) the same way — both enqueue a `WordQueueItem` and move the sheet to the `.queued` phase instead of a dead-end error.
-- `WordQueueProcessor.drain(environment:)` works the queue one item at a time, oldest first, using `environment.backgroundAI` (quiet — no retry dialog). It's triggered from `RootView` on launch and on returning to the foreground, from `AddWordFlow` right after queuing, and from the Retry button on a failed row in `QueuedWordsBanner`; calling it while already draining is a no-op.
-- Saving a generated result is shared, not duplicated: both `AddWordFlow.save()` and `WordQueueProcessor` go through `WordWriter.commit(content:mode:environment:)`.
-- **Foreground only.** There's no iOS background-execution hookup — a queue left while the app is backgrounded or killed resumes draining next time the app opens, not before. `WordQueueProcessor.run()` resets any item orphaned `.processing` by an interrupted previous run back to `.pending` for exactly this reason.
-- A `.failed` item (a setup problem like a missing key, or a non-retryable `AIError`) stops being retried automatically; the person retries or removes it from `QueuedWordsBanner`.
+- Adding a new word from the Library bar queues it (`AppEnvironment.queueWord`): a `WordQueueItem` is written at once and `WordQueueProcessor` generates and saves it straight to the library, so leaving the app or a model failure loses nothing. Regenerate and tapping a word inside a word keep the preview sheet (`AddWordFlow`); `AddWordFlow` still queues itself when offline.
+- `WordQueueProcessor.drain(environment:)` works the queue one item at a time using `environment.backgroundAI` (quiet — no retry dialog): untried words first (oldest first), then the fewest attempts. A word that failed waits out `retryDelay` in one-second steps while the others go ahead. Triggered from `RootView` on launch and foreground, from `queueWord`, and from Retry on a failed row; calling it while already draining is a no-op.
+- A queued new word whose key is already in the library is dropped, never overwritten (`dropIfAlreadySaved`); the exception is a result whose write did not reach disk (`awaitingFlush`), which is retried.
+- A missing selected model is repaired once (`repairMissingModel`). The request in flight holds a `UIApplication` background task (a few seconds of grace); beyond that the queue resumes the next time the app opens. `resetStuckProcessing()` recovers items orphaned `.processing`.
+- Saving a generated result is shared: `AddWordFlow.save()` and `WordQueueProcessor` both go through `WordWriter.commit(content:mode:environment:)`.
+- A `.failed` item (setup problem, non-retryable `AIError`, attempts used up) stops until the person retries or removes it in `QueuedWordsBanner`.
+
+## Photos, image support and pronunciation
+
+- `AIClient.generateJSON(prompt:images:...)` takes several `AIImage`s (a single-image convenience forwards). A chat message holds up to `ChatLimits.maxPhotos` (8); `ChatTurn.thumbnail` is the first photo and `moreThumbnails` the rest (old chats decode).
+- `AIError.imagesUnsupported` (not retryable, `.chooseModel`): thrown before any network call for a model with `acceptsImages == false`, and mapped from provider messages (`AIError.saysImagesAreRefused`, only for requests that carried images). `ResilientAIClient` never switches an image request to a backup model known to take none. `ChatSession` reads stored photos on the phone when the model takes none.
+- Pronunciation is Gemini's alone: it needs a saved Gemini key whatever provider is active (`hasSpeechKey`). With another provider active it uses `AppEnvironment.speechAI` (Gemini with retries and Gemini's backup key, never asking). `backfillPronunciation()` fills in words without audio on launch and foreground.
+
+## Library organization by hand
+
+- `SmartOrder` (pure, on-device) puts series — months, weekdays, seasons, ordinals, numbers, parts of the day, meals and so on — in natural order; needs two members of a series; switch: `OrganizerSettings.smartOrder` (default on). Applied in `VocabularyLibraryView.filteredWords` after the sort and before pins.
+- `SectionEdits` / `WordRepository.moveSection` (rename, merge, remove a section), `WordPlacementSheet` (move a word, edit tags), `ManageSectionsView`. Collapsed sections are remembered (`CollapsedSections`, `@AppStorage`). Placement writes bump `Word.updatedAt`, which the library's cache is keyed on.
 
 ## Library organization
 

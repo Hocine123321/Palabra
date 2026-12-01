@@ -12,6 +12,7 @@ private struct WordQuickActions: ViewModifier {
     @AppStorage(PinnedWords.key) private var pinnedRaw = ""
     @State private var flagged = 0
     @State private var pinChanges = 0
+    @State private var editingPlacement = false
 
     func body(content: Content) -> some View {
         content
@@ -46,6 +47,9 @@ private struct WordQuickActions: ViewModifier {
                         Label("Copy Meaning", systemImage: "text.quote")
                     }
                 }
+                Button { editingPlacement = true } label: {
+                    Label("Section & Tags", systemImage: "folder.badge.gearshape")
+                }
                 Button {
                     if environment.flagForReview(word) { flagged += 1 }
                 } label: {
@@ -57,6 +61,7 @@ private struct WordQuickActions: ViewModifier {
             } preview: {
                 WordPreviewCard(word: word)
             }
+            .sheet(isPresented: $editingPlacement) { WordPlacementSheet(wordID: word.id) }
             .sensoryFeedback(.success, trigger: flagged)
             .sensoryFeedback(.impact(weight: .medium), trigger: pinChanges)
     }

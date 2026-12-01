@@ -50,7 +50,9 @@ private struct ChatContent: View {
     @FocusState private var focused: Bool
     @State private var showLibrary = false
     @State private var showCamera = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
+    /// Picked photos are still being prepared: sending now would leave some behind.
+    @State private var isAddingPhotos = false
 
     private var starters: [String] {
         session.isLinkedToWord
@@ -119,7 +121,7 @@ private struct ChatContent: View {
 
     private var canSend: Bool {
         let hasText = !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return (hasText || session.attachment != nil) && !session.isBusy
+        return (hasText || !session.attachments.isEmpty) && !session.isBusy && !isAddingPhotos
     }
 
     /// The most the field grows before it scrolls inside itself.
@@ -131,12 +133,15 @@ private struct ChatContent: View {
     /// inside it, never on more glass.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            if let attachment = session.attachment { attachmentPreview(attachment) }
+            if !session.attachments.isEmpty { attachmentPreview }
             if let problem = session.attachmentProblem {
-                Text(LocalizedStringKey(problem))
-                    .font(.caption)
-                    .foregroundStyle(Theme.error)
-                    .padding(.leading, Theme.Spacing.xs)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let number = session.problemPhotoNumber { Text("Photo \(number)").fontWeight(.semibold) }
+                    Text(LocalizedStringKey(problem))
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.error)
+                .padding(.leading, Theme.Spacing.xs)
             }
             HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
                 if session.canAttachPhotos { attachMenu }
@@ -183,12 +188,16 @@ private struct ChatContent: View {
         .background { GlassBackground(cornerRadius: Self.barCorner) }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.bottom, Theme.Spacing.sm)
-        .photosPicker(isPresented: $showLibrary, selection: $photoItem, matching: .images)
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
+        .photosPicker(isPresented: $showLibrary, selection: $photoItems, maxSelectionCount: max(1, session.remainingPhotoSlots), selectionBehavior: .ordered, matching: .images)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            photoItems = []
+            isAddingPhotos = true
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) { await session.attachPhoto(data) }
-                photoItem = nil
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self) { await session.attachPhoto(data) }
+                }
+                isAddingPhotos = false
             }
         }
         .fullScreenCover(isPresented: $showCamera) {
@@ -219,37 +228,42 @@ private struct ChatContent: View {
                 .frame(width: 38, height: 38)
                 .background(Theme.fill, in: Circle())
         }
-        .disabled(session.isBusy)
+        .disabled(session.isBusy || isAddingPhotos || session.remainingPhotoSlots == 0)
         .accessibilityLabel("Add Photo")
         .accessibilityIdentifier("chatAttachButton")
     }
 
-    private func attachmentPreview(_ attachment: ChatAttachment) -> some View {
-        HStack {
-            ZStack(alignment: .topTrailing) {
-                if let image = UIImage(data: attachment.thumbnail) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                        .accessibilityLabel("Attached photo")
+    private var attachmentPreview: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.sm) {
+                ForEach(session.attachments) { attachment in
+                    ZStack(alignment: .topTrailing) {
+                        if let image = UIImage(data: attachment.thumbnail) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                                .accessibilityLabel("Attached photo")
+                        }
+                        Button { session.removeAttachment(attachment.id) } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 20))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Theme.onTint, Theme.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("Remove photo")
+                        .accessibilityIdentifier("chatRemoveAttachment")
+                    }
                 }
-                Button { session.removeAttachment() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Theme.onTint, Theme.inkSecondary)
-                }
-                .buttonStyle(.plain)
-                .offset(x: 6, y: -6)
-                .accessibilityLabel("Remove photo")
-                .accessibilityIdentifier("chatRemoveAttachment")
             }
-            .padding(.leading, Theme.Spacing.xs)
-            .padding(.top, Theme.Spacing.xs)
-            Spacer(minLength: 0)
+            // Room for the remove buttons that hang over the corners.
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.top, Theme.Spacing.sm)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatAttachmentPreview")
     }
 }
@@ -278,14 +292,8 @@ private struct ChatTurnView: View {
             HStack {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
-                    if let data = turn.thumbnail, let image = UIImage(data: data) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 220, maxHeight: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
-                            .accessibilityLabel("Attached photo")
-                            .accessibilityIdentifier("chatTurnPhoto")
+                    if !turn.thumbnails.isEmpty {
+                        photos(turn.thumbnails)
                         if turn.photoText != nil {
                             Label("Read on your phone", systemImage: "iphone")
                                 .font(.caption2)
@@ -305,6 +313,35 @@ private struct ChatTurnView: View {
             }
         case .assistant:
             assistant
+        }
+    }
+
+    /// One photo large; several as a two-column grid.
+    @ViewBuilder
+    private func photos(_ thumbnails: [Data]) -> some View {
+        if thumbnails.count == 1, let image = UIImage(data: thumbnails[0]) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 220, maxHeight: 220)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+                .accessibilityLabel("Attached photo")
+                .accessibilityIdentifier("chatTurnPhoto")
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(104), spacing: Theme.Spacing.xs), count: 2), spacing: Theme.Spacing.xs) {
+                ForEach(Array(thumbnails.enumerated()), id: \.offset) { item in
+                    if let image = UIImage(data: item.element) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 104, height: 104)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                            .accessibilityLabel("Attached photo")
+                            .accessibilityIdentifier("chatTurnPhoto")
+                    }
+                }
+            }
+            .frame(width: 208 + Theme.Spacing.xs)
         }
     }
 

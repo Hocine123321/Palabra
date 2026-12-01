@@ -19,6 +19,10 @@ enum ChatLimits {
     static let thumbnailPixelSize = 360
     /// The most text kept from one photo read on the device.
     static let maxPhotoTextLength = 6_000
+    /// The most text kept from all the photos of one message.
+    static let maxAllPhotoTextLength = 24_000
+    /// Photos in one message.
+    static let maxPhotos = 8
 }
 
 /// One thing the assistant did (a read, already run) or proposes to do (a write, waiting for the person).
@@ -77,8 +81,13 @@ struct ChatTurn: Identifiable, Codable, Equatable, Sendable {
     /// The text this phone read from the attached photo (Settings → Assistant → Photos). It stays with the message, so
     /// later questions about the photo still have it; the photo itself was never sent.
     var photoText: String?
+    /// Thumbnails of the second and later photos of a message (`thumbnail` is the first, as in older chats).
+    var moreThumbnails: [Data]?
 
-    init(id: UUID = UUID(), role: Role, text: String, createdAt: Date = Date(), status: Status = .sent, errorText: String? = nil, actions: [ChatAction] = [], thumbnail: Data? = nil, photoText: String? = nil) {
+    /// Every photo of the message, in order.
+    var thumbnails: [Data] { (thumbnail.map { [$0] } ?? []) + (moreThumbnails ?? []) }
+
+    init(id: UUID = UUID(), role: Role, text: String, createdAt: Date = Date(), status: Status = .sent, errorText: String? = nil, actions: [ChatAction] = [], thumbnail: Data? = nil, photoText: String? = nil, moreThumbnails: [Data]? = nil) {
         self.id = id
         self.role = role
         self.text = text
@@ -88,9 +97,10 @@ struct ChatTurn: Identifiable, Codable, Equatable, Sendable {
         self.actions = actions
         self.thumbnail = thumbnail
         self.photoText = photoText
+        self.moreThumbnails = moreThumbnails
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, createdAt, status, errorText, actions, thumbnail, photoText }
+    enum CodingKeys: String, CodingKey { case id, role, text, createdAt, status, errorText, actions, thumbnail, photoText, moreThumbnails }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -103,6 +113,7 @@ struct ChatTurn: Identifiable, Codable, Equatable, Sendable {
         actions = try c.decodeIfPresent([ChatAction].self, forKey: .actions) ?? []
         thumbnail = try c.decodeIfPresent(Data.self, forKey: .thumbnail)
         photoText = try c.decodeIfPresent(String.self, forKey: .photoText)
+        moreThumbnails = try c.decodeIfPresent([Data].self, forKey: .moreThumbnails)
     }
 }
 

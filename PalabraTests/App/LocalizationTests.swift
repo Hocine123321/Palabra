@@ -288,7 +288,7 @@ final class LocalizationTests: XCTestCase {
     /// Every message the Solve tab can show is looked up by its English text.
     func testArabicStringsCoverSolveMessages() throws {
         let table = try arabicTable()
-        let solveErrors: [SolveError] = [.emptyInput, .missingKey, .invalidKey, .rateLimited, .noResult(suggestions: []), .noSteps, .network, .malformed, .unreadablePhoto, .unsolvedPhoto]
+        let solveErrors: [SolveError] = [.emptyInput, .missingKey, .invalidKey, .rateLimited, .noResult(suggestions: []), .noSteps, .network, .malformed, .unreadablePhoto, .unsolvedPhoto, .imagesUnsupported]
         for error in solveErrors { XCTAssertFalse((table[error.userMessage] ?? "").isEmpty, "missing Arabic string: \(error.userMessage)") }
         for error in [RecognitionError.unreadable, .nothingFound] {
             XCTAssertFalse((table[error.userMessage] ?? "").isEmpty, "missing Arabic string: \(error.userMessage)")
@@ -402,7 +402,7 @@ final class LocalizationTests: XCTestCase {
             "Try Again", "Retry with Longer Waits", "I tried 1 time already.", "I tried %lld times already.",
             "The model \"%@\" no longer exists. Choose another one in Settings.", "Generating \"%@\"",
             "That's the same as your main key. Use a key from a different account.", "Couldn't save that key.",
-            "Your model was removed, so I switched to %@.", "Added \"%@\" now that you're back online.",
+            "Your model was removed, so I switched to %@.", "Added \"%@\" to your library.",
             "Switched to your backup key", "Your main key failed, so the backup key is being used.",
             "Automatic retries and a backup API key for when your main one fails.",
         ]
@@ -416,7 +416,7 @@ final class LocalizationTests: XCTestCase {
         let errors: [AIError] = [
             .missingAPIKey, .noModelSelected, .modelUnavailable("m"), .offline, .timeout, .invalidAPIKey, .permissionDenied,
             .rateLimited, .quotaExhausted, .serverError(500), .blocked(nil), .truncated, .malformedResponse,
-            .validationFailed([]), .emptyCatalogue, .cancelled, .unknown(nil, ""),
+            .validationFailed([]), .emptyCatalogue, .imagesUnsupported, .cancelled, .unknown(nil, ""),
         ]
         var keys: [String] = []
         for error in errors {

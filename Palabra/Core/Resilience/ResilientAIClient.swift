@@ -93,8 +93,8 @@ final class ResilientAIClient: AIClient, @unchecked Sendable {
         await run("AI request", primary: apiKey, model: model) { key, model in await self.base.generateJSON(prompt: prompt, systemInstruction: systemInstruction, schema: schema, apiKey: key, model: model, temperature: temperature) }
     }
 
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await run("Reading a photo", primary: apiKey, model: model) { key, model in await self.base.generateJSON(prompt: prompt, image: image, systemInstruction: systemInstruction, schema: schema, apiKey: key, model: model, temperature: temperature) }
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        await run("Reading a photo", primary: apiKey, model: model, needsImages: !images.isEmpty) { key, model in await self.base.generateJSON(prompt: prompt, images: images, systemInstruction: systemInstruction, schema: schema, apiKey: key, model: model, temperature: temperature) }
     }
 
     func organizeWords(_ words: [OrganizerWordInput], existingCategories: [String], settings: OrganizerSettings, apiKey: String, model: AIModel, language: SupportedLanguage) async -> Result<OrganizerBatchResult, AIError> {
@@ -104,13 +104,19 @@ final class ResilientAIClient: AIClient, @unchecked Sendable {
     // MARK: the loop
 
     /// A request that names a model, and may be answered by another one when that model fails.
-    private func run<T: Sendable>(_ what: String, primary: String, model: AIModel, _ operation: @escaping @Sendable (String, AIModel) async -> Result<T, AIError>) async -> Result<T, AIError> {
-        await runCore(what, primary: primary, model: model, switchable: true) { key, used in await operation(key, used ?? model) }
+    private func run<T: Sendable>(_ what: String, primary: String, model: AIModel, needsImages: Bool = false, _ operation: @escaping @Sendable (String, AIModel) async -> Result<T, AIError>) async -> Result<T, AIError> {
+        await runCore(what, primary: primary, model: model, switchable: true, needsImages: needsImages) { key, used in await operation(key, used ?? model) }
+    }
+
+    /// The backup models for `model`; for a request with pictures, without those known to take none.
+    private func candidates(for model: AIModel, needsImages: Bool) async -> [AIModel] {
+        let all = await backupModels?(model) ?? []
+        return needsImages ? all.filter { $0.acceptsImages != false } : all
     }
 
     /// Runs `operation`, reacting to each failure according to `ErrorStrategy`.
     /// `operation` gets the key and the model to use; the model is nil for requests that name none.
-    private func runCore<T: Sendable>(_ what: String, primary: String, model requested: AIModel?, switchable: Bool, _ operation: @escaping @Sendable (String, AIModel?) async -> Result<T, AIError>) async -> Result<T, AIError> {
+    private func runCore<T: Sendable>(_ what: String, primary: String, model requested: AIModel?, switchable: Bool, needsImages: Bool = false, _ operation: @escaping @Sendable (String, AIModel?) async -> Result<T, AIError>) async -> Result<T, AIError> {
         let policy = await policyProvider()
         // Feature off, or a caller with its own fallback: one try, but the model's health is still learned.
         guard policy.autoRetryEnabled, !singleAttempt else {
@@ -124,7 +130,7 @@ final class ResilientAIClient: AIClient, @unchecked Sendable {
         var triedModels: Set<String> = []
         // Known to be limited right now: start with a model that works instead of failing first.
         if mayChangeModel, let requested, let health = modelHealth, !health.status(for: requested.id, now: now()).isUsable,
-           let better = await backupModels?(requested).first {
+           let better = await candidates(for: requested, needsImages: needsImages).first {
             startModel = better
             currentModel = better
             await center.post(.backupModel(better.displayName), warning: false)
@@ -168,8 +174,8 @@ final class ResilientAIClient: AIClient, @unchecked Sendable {
                     // Honor the wait Google asked for, when it told us one.
                     let hint = (base as? RetryHintProviding)?.takeRetryHint()
                     var backup: AIModel?
-                    if mayChangeModel, let used = currentModel, triedModels.count < Self.maxModelSwitches, let list = await backupModels?(used) {
-                        backup = list.first { !triedModels.contains($0.id) }
+                    if mayChangeModel, let used = currentModel, triedModels.count < Self.maxModelSwitches {
+                        backup = await candidates(for: used, needsImages: needsImages).first { !triedModels.contains($0.id) }
                     }
                     let action = ErrorStrategy.next(after: error, failedAttempts: failedAttempts, policy: policy, hasFallback: usable, hasBackupModel: backup != nil, serverHint: hint)
                     // A model that is at fault is not the key's fault: only bench the key when the key is what is failing.

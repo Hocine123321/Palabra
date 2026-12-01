@@ -123,11 +123,15 @@ final class GeminiClient: AIClient, RetryHintProviding, @unchecked Sendable {
     }
 
     func generateJSON(prompt: String, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await generateStructured(prompt: prompt, image: nil, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+        await generateStructured(prompt: prompt, images: [], systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
     }
 
-    func generateJSON(prompt: String, image: AIImage, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
-        await generateStructured(prompt: prompt, image: image, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+    func generateJSON(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+        let result = await generateStructured(prompt: prompt, images: images, systemInstruction: systemInstruction, schema: schema, apiKey: apiKey, model: model, temperature: temperature)
+        if !images.isEmpty, case .failure(.unknown(400, let message)) = result, AIError.saysImagesAreRefused(message) {
+            return .failure(.imagesUnsupported)
+        }
+        return result
     }
 
     /// The output cap of a structured call: 8192 unless the caller asked for more through `ArtifactOutputBudget.requestedTokens`,
@@ -145,12 +149,11 @@ final class GeminiClient: AIClient, RetryHintProviding, @unchecked Sendable {
         return min(300, max(90, Double(maxTokens) / 100 + 30))
     }
 
-    private func generateStructured(prompt: String, image: AIImage?, systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
+    private func generateStructured(prompt: String, images: [AIImage], systemInstruction: String, schema: [String: Any]?, apiKey: String, model: AIModel, temperature: Double) async -> Result<String, AIError> {
         let maxTokens = Self.structuredMaxTokens(model: model, requested: ArtifactOutputBudget.requestedTokens)
         let timeout = Self.structuredTimeout(maxTokens: maxTokens)
-        // The picture goes first, then the instruction about it.
-        var parts: [[String: Any]] = []
-        if let image { parts.append(["inlineData": ["mimeType": image.mimeType, "data": image.data.base64EncodedString()]]) }
+        // The pictures go first, then the instruction about them.
+        var parts: [[String: Any]] = images.map { ["inlineData": ["mimeType": $0.mimeType, "data": $0.data.base64EncodedString()]] }
         parts.append(["text": prompt])
         func body(useSchema: Bool) -> [String: Any] {
             var config: [String: Any] = ["temperature": temperature, "maxOutputTokens": maxTokens]

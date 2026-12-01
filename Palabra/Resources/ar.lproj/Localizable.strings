@@ -471,7 +471,7 @@
 "Automatic retries and a backup API key for when your main one fails." = "إعادة محاولة تلقائية ومفتاح API احتياطي لحين يفشل مفتاحك الرئيسي.";
 "AI request" = "طلب إلى الذكاء الاصطناعي";
 "Your model was removed, so I switched to %@." = "تمت إزالة نموذجك، فانتقلتُ إلى %@.";
-"Added \"%@\" now that you're back online." = "تمت إضافة \"%@\" بعد عودة الاتصال.";
+"Added \"%@\" to your library." = "تمت إضافة \"%@\" إلى مكتبتك.";
 
 /* Math solver */
 "Solving this needs the AI. Check your API key and model in Settings." = "يحتاج هذا الحل إلى الذكاء الاصطناعي. تحقق من مفتاح API والنموذج في الإعدادات.";
@@ -1125,3 +1125,43 @@
 "A big library gets one list of sections first, so every group of words is sorted the same way." = "تحصل المكتبة الكبيرة على قائمة أقسام واحدة أولًا، فتُصنَّف كل مجموعة من الكلمات بالطريقة نفسها.";
 "Stopped part way" = "توقفت في المنتصف";
 "Organized %lld of %lld words. They are saved; the rest are not organized yet." = "تم تنظيم %lld من %lld كلمة. هذه الكلمات محفوظة، أما الباقي فلم يُنظَّم بعد.";
+
+/* Image support */
+"This model can't read images. Choose a model that can in Settings." = "هذا النموذج لا يقرأ الصور. اختر من الإعدادات نموذجًا يقرؤها.";
+"No image support" = "لا يدعم الصور";
+"This model can't read images" = "هذا النموذج لا يقرأ الصور";
+"Pick a model that accepts images, or have photos read as text on this phone." = "اختر نموذجًا يقبل الصور، أو اقرأ الصور كنص على هذا الهاتف.";
+"This model can't read images. Choose another model, or read the problem as text." = "هذا النموذج لا يقرأ الصور. اختر نموذجًا آخر، أو اقرأ المسألة كنص.";
+
+/* Several photos */
+"You can attach up to 8 photos." = "يمكنك إرفاق ٨ صور كحد أقصى.";
+"Photo %lld" = "الصورة %lld";
+"Reading the photos on your phone…" = "جارٍ قراءة الصور على هاتفك…";
+"This model can't read images, and no text was found in the photo." = "هذا النموذج لا يقرأ الصور، ولم يُعثر على نص في الصورة.";
+
+/* Pronunciation with another provider */
+"Pronunciation needs a Google Gemini key. In Settings, switch to Google Gemini and add one; you can switch back after." = "يحتاج النطق إلى مفتاح Google Gemini. من الإعدادات انتقل إلى Google Gemini وأضف مفتاحًا، ويمكنك العودة بعدها.";
+
+/* Word queue */
+"A queued word was already in your library." = "إحدى الكلمات في قائمة الانتظار موجودة في مكتبتك أصلًا.";
+"Retrying shortly…" = "ستُعاد المحاولة بعد قليل…";
+"In line…" = "في الانتظار…";
+
+/* Library organization */
+"Smart Order" = "الترتيب الذكي";
+"Collapse All Sections" = "طيّ كل الأقسام";
+"Expand All Sections" = "فتح كل الأقسام";
+"Smart Order puts months, weekdays, seasons, numbers and other series in their natural order, on this phone, with no AI request." = "يرتّب الترتيب الذكي الأشهر وأيام الأسبوع والفصول والأعداد وغيرها من السلاسل بترتيبها الطبيعي، على هذا الهاتف ودون أي طلب إلى الذكاء الاصطناعي.";
+"Manage Sections" = "إدارة الأقسام";
+"Section & Tags" = "القسم والوسوم";
+"Section" = "القسم";
+"New Section" = "قسم جديد";
+"Section Name" = "اسم القسم";
+"tag, another tag" = "وسم، وسم آخر";
+"Tags" = "الوسوم";
+"Separate tags with commas." = "افصل الوسوم بفواصل.";
+"No sections yet." = "لا توجد أقسام بعد.";
+"Renaming a section to the name of another one merges them. Deleting a section keeps its words." = "تغيير اسم قسم إلى اسم قسم آخر يدمجهما. وحذف القسم يُبقي كلماته.";
+"Rename Section" = "إعادة تسمية القسم";
+"Delete this section?" = "حذف هذا القسم؟";
+"Its words are kept, and show under Not organized yet." = "تبقى كلماته وتظهر ضمن «غير منظّمة بعد».";

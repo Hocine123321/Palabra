@@ -1,6 +1,6 @@
 import XCTest
 
-/// End to end with the stub AI: empty library → add → preview → save →
+/// End to end with the stub AI: empty library → add (queued, then saved) → open →
 /// four detail sections → chat reply → Settings. Covers the brief's launch
 /// → add → view → chat flow (spec §13, §16) without a real network call.
 final class SmokeUITests: XCTestCase {
@@ -18,9 +18,7 @@ final class SmokeUITests: XCTestCase {
         field.typeText("hablar")
         app.buttons["addWordButton"].tap()
 
-        let saveButton = app.buttons["Save"]
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 5))
-        saveButton.tap()
+        app.openQueuedWord("hablar")
 
         XCTAssertTrue(app.buttons["Example Paragraphs"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Meaning & Usage"].exists)

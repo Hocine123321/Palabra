@@ -17,6 +17,8 @@ final class AppEnvironment {
     let rawAI: AIClient
     /// Same as `ai` but never asks the person anything: for silent background work.
     let backgroundAI: AIClient
+    /// Speech when another provider is active: Gemini with retries, never asking, with Gemini's own backup key.
+    @ObservationIgnored let speechAI: AIClient
     /// Shared state for retries, key switching and "what should I do?" questions.
     let resilience = ResilienceCenter()
     /// Which models are working, learned from every request and from the Test buttons.
@@ -186,9 +188,22 @@ final class AppEnvironment {
             )
             self.ai = wrapped
             self.backgroundAI = wrapped.quiet()
+            // Its own center: what happens to the Gemini keys says nothing about the active provider's.
+            let geminiBackup = backupKeychains[.gemini]
+            self.speechAI = ResilientAIClient(
+                base: ai,
+                center: ResilienceCenter(),
+                fallbackKey: { geminiBackup?.read() },
+                policy: { policyBox.value },
+                connectivity: resolvedConnectivity,
+                sleep: sleep ?? { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+                interactive: false,
+                modelHealth: health
+            )
         } else {
             self.ai = ai
             self.backgroundAI = ai
+            self.speechAI = ai
         }
         backupKeyedProviders = Set(AIProvider.allCases.filter { backupKeychains[$0]?.read() != nil })
         keyedProviders = Set(AIProvider.allCases.filter { keychains[$0]?.read() != nil })
@@ -351,6 +366,19 @@ final class AppEnvironment {
         backupKeyedProviders = Set(AIProvider.allCases.filter { providerBackupKeychains[$0]?.read() != nil })
     }
 
+    /// Adds a word through the queue: the request is on disk at once and generated when the network and the model allow.
+    /// A word already waiting is not queued twice (a failed one is tried again).
+    func queueWord(_ word: String) {
+        let identity = WordKey.identity(word)
+        guard !identity.isEmpty else { return }
+        if let waiting = wordQueue.allItems().first(where: { $0.mode == .new && WordKey.identity($0.inputWord) == identity }) {
+            if waiting.status == .failed { wordQueue.markPending(id: waiting.id, attempts: 0, lastError: nil) }
+        } else {
+            wordQueue.enqueue(inputWord: word, mode: .new, language: aiLanguage)
+        }
+        queueProcessor.drain(environment: self)
+    }
+
     /// Words queued while there was no key were marked failed ("add a key"); now there is one, so they should not
     /// sit there until the person finds the Retry button.
     private func retryQueuedWordsWaitingForAKey() {
@@ -398,7 +426,8 @@ final class AppEnvironment {
     /// existing choice; failures are silent here (Settings shows catalogue
     /// errors, and `PronunciationService.generate` reports "no model").
     func ensureTTSModelSelected() async {
-        guard selectedTTSModelID == nil, speechKey != nil else { return }
+        guard speechKey != nil else { return }
+        // Also fetched when a model is already chosen: with an empty list the choice cannot be resolved.
         if ttsCatalogue.models.isEmpty {
             await refresh(ttsCatalogue)
         }
@@ -408,7 +437,7 @@ final class AppEnvironment {
     }
 
     /// Best-effort, silent kick-off of pronunciation generation — used right
-    /// after a word is saved or regenerated. With no API key this does
+    /// after a word is saved or regenerated. With no Gemini key this does
     /// nothing: the person just saved a word, and surfacing a
     /// pronunciation-specific error at that moment would be a non sequitur.
     /// If a key exists but no pronunciation model is selected yet, one is
@@ -417,11 +446,47 @@ final class AppEnvironment {
     /// own manual (re)try surfaces those same failures explicitly instead,
     /// via `PronunciationService.generate`.
     func requestPronunciationIfConfigured(for word: Word) {
-        guard hasAPIKey else { return }
+        guard hasSpeechKey else { return }
         Task {
             await ensureTTSModelSelected()
             guard selectedTTSModel != nil else { return }
             await pronunciation.generate(for: word, using: self, quiet: true)
+        }
+    }
+
+    @ObservationIgnored private var isBackfillingPronunciation = false
+
+    /// Gives words that have no audio yet (saved offline, under a provider without speech, or when a request failed)
+    /// their pronunciation, newest first, a few at a time. Silent. Stops as soon as more requests cannot help.
+    func backfillPronunciation(limit: Int = 20) async {
+        guard hasSpeechKey, !isBackfillingPronunciation else { return }
+        var ids: [UUID] = []
+        for summary in repository.wordSummaries() where !repository.hasPronunciation(id: summary.id) {
+            ids.append(summary.id)
+            if ids.count >= limit { break }
+        }
+        guard !ids.isEmpty else { return }
+        isBackfillingPronunciation = true
+        defer { isBackfillingPronunciation = false }
+        await ensureTTSModelSelected()
+        guard selectedTTSModel != nil else { return }
+        var failuresInARow = 0
+        for id in ids {
+            if Task.isCancelled || failuresInARow >= 3 { return }
+            // A word that already failed this session waits for the person's own retry or the next launch.
+            guard pronunciation.status(for: id) == .idle, let word = repository.word(id: id) else { continue }
+            await pronunciation.generate(for: word, using: self, quiet: true)
+            guard case .failed(let error) = pronunciation.status(for: id) else {
+                failuresInARow = 0
+                continue
+            }
+            switch error {
+            case .offline, .rateLimited, .quotaExhausted, .invalidAPIKey, .permissionDenied, .missingAPIKey,
+                 .noModelSelected, .modelUnavailable, .cancelled:
+                return
+            default:
+                failuresInARow += 1
+            }
         }
     }
 
@@ -483,12 +548,13 @@ final class AppEnvironment {
             registry: capabilities,
             language: { [weak self] in self?.aiLanguage ?? .english },
             settings: { [weak self] in self?.effectiveAssistantSettings ?? .default },
-            generateWithImage: { [weak self] prompt, system, image in
+            generateWithImage: { [weak self] prompt, system, images in
                 guard let self else { return .failure(.unknown(nil, "The app was closed.")) }
-                return await self.chatGenerate(prompt: prompt, system: system, image: image)
+                return await self.chatGenerate(prompt: prompt, system: system, images: images)
             },
             lightFallback: true,
             readPhotoOnDevice: { data in await VisionTextRecognizer.prose.recognize(imageData: data) },
+            modelReadsImages: { [weak self] in self?.selectedModel?.acceptsImages != false },
             isWaitingOnPerson: { [weak self] in self?.resilience.pendingDecision != nil },
             generate: { [weak self] prompt, system in
                 guard let self else { return .failure(.unknown(nil, "The app was closed.")) }
@@ -533,12 +599,12 @@ final class AppEnvironment {
         for conversation in chat.conversations() { chat.delete(id: conversation.id) }
     }
 
-    private func chatGenerate(prompt: String, system: String, image: AIImage? = nil) async -> Result<String, AIError> {
+    private func chatGenerate(prompt: String, system: String, images: [AIImage] = []) async -> Result<String, AIError> {
         guard hasAPIKey, let key = apiKey else { return .failure(.missingAPIKey) }
         guard let model = selectedModel else { return .failure(.noModelSelected) }
         let result: Result<String, AIError>
-        if let image {
-            result = await ai.generateJSON(prompt: prompt, image: image, systemInstruction: system, schema: nil, apiKey: key, model: model, temperature: 0.5)
+        if !images.isEmpty {
+            result = await ai.generateJSON(prompt: prompt, images: images, systemInstruction: system, schema: nil, apiKey: key, model: model, temperature: 0.5)
         } else {
             result = await ai.generateJSON(prompt: prompt, systemInstruction: system, schema: nil, apiKey: key, model: model, temperature: 0.5)
         }

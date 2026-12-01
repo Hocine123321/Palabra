@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// Shown above the library content whenever `AppEnvironment.wordQueue` has
-/// items: words added while offline, waiting for `WordQueueProcessor` to
-/// generate them. A failed row (a setup problem, not connectivity) shows
-/// why and offers Retry; any row can be removed.
+/// items: words waiting for `WordQueueProcessor` to generate and save them. A
+/// failed row shows why and offers Retry; any row can be removed.
 struct QueuedWordsBanner: View {
     let items: [WordQueueItem]
+    var isOnline: Bool = true
     var onRetry: (UUID) -> Void
     var onRemove: (UUID) -> Void
 
@@ -20,7 +20,7 @@ struct QueuedWordsBanner: View {
                     Text("\(items.count) words queued")
                 }
             } icon: {
-                Image(systemName: "wifi.slash")
+                Image(systemName: isOnline ? "hourglass" : "wifi.slash")
                     .foregroundStyle(Theme.accentDeep)
             }
             .font(.subheadline.weight(.semibold))
@@ -76,7 +76,17 @@ struct QueuedWordsBanner: View {
     @ViewBuilder
     private func statusText(for item: WordQueueItem) -> some View {
         switch item.status {
-        case .pending: Text("Waiting for connection…")
+        case .pending:
+            if !isOnline {
+                Text("Waiting for connection…")
+            } else if item.attempts > 0 {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Retrying shortly…")
+                    if let message = item.lastErrorMessage { Text(LocalizedStringKey(message)) }
+                }
+            } else {
+                Text("In line…")
+            }
         case .processing: Text("Generating…")
         case .failed: Text(item.lastErrorMessage ?? "Couldn't generate this word.")
         }

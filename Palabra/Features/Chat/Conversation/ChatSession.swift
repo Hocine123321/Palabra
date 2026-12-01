@@ -10,8 +10,8 @@ final class ChatSession {
 
     /// (prompt, system instruction) -> the raw reply. The app supplies the key, model and retries.
     typealias Generate = @MainActor (_ prompt: String, _ system: String) async -> Result<String, AIError>
-    /// The same call with a photo attached.
-    typealias GenerateWithImage = @MainActor (_ prompt: String, _ system: String, _ image: AIImage) async -> Result<String, AIError>
+    /// The same call with photos attached.
+    typealias GenerateWithImage = @MainActor (_ prompt: String, _ system: String, _ images: [AIImage]) async -> Result<String, AIError>
     /// Reads the text of a photo on this device (Settings → Assistant → Photos).
     typealias ReadPhoto = @Sendable (_ imageData: Data) async -> Result<String, RecognitionError>
 
@@ -25,16 +25,20 @@ final class ChatSession {
     /// A one-line explanation of what the assistant is doing when it is not the plain first attempt.
     private(set) var statusNote: String?
     var draft: String = ""
-    /// A photo waiting to be sent with the next message, and why the last one could not be attached.
-    private(set) var attachment: ChatAttachment?
+    /// Photos waiting to be sent with the next message, and why one could not be attached or read.
+    private(set) var attachments: [ChatAttachment] = []
     private(set) var attachmentProblem: String?
+    /// Which of several photos `attachmentProblem` is about (1-based).
+    private(set) var problemPhotoNumber: Int?
 
     @ObservationIgnored private let repository: ChatRepository
     @ObservationIgnored private let registry: CapabilityRegistry
     @ObservationIgnored private let generate: Generate
     @ObservationIgnored private let generateWithImage: GenerateWithImage?
-    /// The latest photo of this chat, kept in memory so follow-up messages ("add the first five") still see it.
-    @ObservationIgnored private var currentPhoto: AIImage?
+    /// The latest photos of this chat, kept in memory so follow-up messages ("add the first five") still see them.
+    @ObservationIgnored private var currentPhotos: [AIImage] = []
+    /// False when the chosen model is known to take no pictures.
+    @ObservationIgnored private let modelReadsImages: @MainActor () -> Bool
     @ObservationIgnored private let language: @MainActor () -> SupportedLanguage
     @ObservationIgnored private let linkedWord: (id: UUID, title: String)?
     @ObservationIgnored private let now: () -> Date
@@ -64,6 +68,7 @@ final class ChatSession {
         replyDeadline: Int = ChatLimits.replyDeadline,
         lightFallback: Bool = false,
         readPhotoOnDevice: ReadPhoto? = nil,
+        modelReadsImages: @escaping @MainActor () -> Bool = { true },
         isWaitingOnPerson: @escaping @MainActor () -> Bool = { false },
         tick: @escaping @Sendable () async -> Void = { try? await Task.sleep(nanoseconds: 1_000_000_000) },
         generate: @escaping Generate
@@ -71,6 +76,7 @@ final class ChatSession {
         self.replyDeadline = replyDeadline
         self.lightFallback = lightFallback
         self.readPhotoOnDevice = readPhotoOnDevice
+        self.modelReadsImages = modelReadsImages
         self.isWaitingOnPerson = isWaitingOnPerson
         self.tick = tick
         conversationID = conversation.id
@@ -111,9 +117,16 @@ final class ChatSession {
 
     // MARK: - Person's actions
 
+    /// How many more photos the next message can take.
+    var remainingPhotoSlots: Int { max(0, ChatLimits.maxPhotos - attachments.count) }
+
     /// Prepares a photo (from the library or the camera) to go with the next message.
     func attachPhoto(_ data: Data) async {
-        attachmentProblem = nil
+        clearPhotoProblem()
+        guard remainingPhotoSlots > 0 else {
+            attachmentProblem = "You can attach up to 8 photos."
+            return
+        }
         let prepared = await Task.detached(priority: .userInitiated) {
             (full: PhotoPreparer.prepare(data, maxPixelSize: ChatLimits.photoPixelSize),
              thumbnail: PhotoPreparer.prepare(data, maxPixelSize: ChatLimits.thumbnailPixelSize))
@@ -122,61 +135,100 @@ final class ChatSession {
             attachmentProblem = "That photo could not be read."
             return
         }
-        attachment = ChatAttachment(image: full, thumbnail: thumbnail.data)
+        guard remainingPhotoSlots > 0 else { return }
+        attachments.append(ChatAttachment(image: full, thumbnail: thumbnail.data))
     }
 
-    func removeAttachment() {
-        attachment = nil
+    /// Removes one waiting photo, or all of them.
+    func removeAttachment(_ id: UUID? = nil) {
+        if let id { attachments.removeAll { $0.id == id } } else { attachments = [] }
+        clearPhotoProblem()
+    }
+
+    private func clearPhotoProblem() {
         attachmentProblem = nil
+        problemPhotoNumber = nil
     }
 
     func send(_ text: String? = nil) async {
         let trimmed = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
-        let photo = generateWithImage == nil ? nil : attachment
-        guard !trimmed.isEmpty || photo != nil, !isBusy else { return }
+        let photos = generateWithImage == nil ? [] : attachments
+        guard !trimmed.isEmpty || !photos.isEmpty, !isBusy else { return }
 
-        // Who reads the photo: this phone (only its text is sent) or the model (the photo is sent).
+        // Who reads the photos: this phone (only their text is sent) or the model (the photos are sent).
         var photoText: String?
-        var imageForModel = photo?.image
+        var imagesForModel = photos.map(\.image)
         let reading = settings().photoReading
-        if let photo, reading != .model, let read = readPhotoOnDevice {
+        if !photos.isEmpty, reading != .model, let read = readPhotoOnDevice {
             phase = .thinking
-            statusNote = "Reading the photo on your phone…"
-            let outcome = await read(photo.image.data)
+            let results = await readAll(imagesForModel, with: read)
             phase = .idle
-            statusNote = nil
-            switch outcome {
-            case .success(let found):
-                photoText = String(found.prefix(ChatLimits.maxPhotoTextLength))
-                imageForModel = nil
-            case .failure(let failure):
+            let failed = results.enumerated().compactMap { item -> (Int, RecognitionError)? in
+                if case .failure(let error) = item.element { return (item.offset, error) }
+                return nil
+            }.first
+            if let failed {
                 if reading == .onDevice {
-                    // Nothing leaves the phone, so there is nothing to send: the message and photo stay for another try.
-                    attachmentProblem = failure.userMessage
+                    // Nothing leaves the phone, so a photo without text stops the message: everything stays for another try.
+                    attachmentProblem = failed.1.userMessage
+                    problemPhotoNumber = photos.count > 1 ? failed.0 + 1 : nil
                     return
                 }
-                // On-device first, and it found nothing: the model gets the photo.
+                // On-device first, and one had no text: the model gets the photos.
+            } else {
+                photoText = Self.combinedText(results)
+                imagesForModel = []
             }
         }
 
         draft = ""
-        attachment = nil
-        attachmentProblem = nil
-        if let imageForModel {
-            currentPhoto = imageForModel
-        } else if photo != nil {
-            // A new photo read on the phone replaces the last one the model was given.
-            currentPhoto = nil
-        }
+        attachments = []
+        clearPhotoProblem()
+        // New photos replace the last ones the model was given, whether they are sent or were read on the phone.
+        if !photos.isEmpty { currentPhotos = imagesForModel }
         // Typing on instead of tapping a card means "not that".
         if let index = pendingTurnIndex { markPending(in: index, as: .declined) }
-        turns.append(ChatTurn(role: .user, text: String(trimmed.prefix(ChatLimits.maxTextLength)), createdAt: now(), thumbnail: photo?.thumbnail, photoText: photoText))
+        let more = photos.dropFirst().map(\.thumbnail)
+        turns.append(ChatTurn(role: .user, text: String(trimmed.prefix(ChatLimits.maxTextLength)), createdAt: now(), thumbnail: photos.first?.thumbnail, photoText: photoText, moreThumbnails: more.isEmpty ? nil : Array(more)))
         if title == ChatConversation.defaultTitle, linkedWord == nil {
             let source = trimmed.isEmpty ? "Photo" : trimmed
             title = String(source.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(ChatLimits.maxTitleLength))
         }
         persist()
         await run()
+    }
+
+    // MARK: - Reading photos on the phone
+
+    private func readAll(_ images: [AIImage], with read: ReadPhoto) async -> [Result<String, RecognitionError>] {
+        statusNote = images.count > 1 ? "Reading the photos on your phone…" : "Reading the photo on your phone…"
+        defer { statusNote = nil }
+        var results: [Result<String, RecognitionError>] = []
+        for image in images { results.append(await read(image.data)) }
+        return results
+    }
+
+    /// The text of the photos that had any, numbered when there are several. Nil when none had text.
+    static func combinedText(_ results: [Result<String, RecognitionError>]) -> String? {
+        let limit = min(ChatLimits.maxPhotoTextLength, ChatLimits.maxAllPhotoTextLength / max(1, results.count))
+        let parts = results.enumerated().compactMap { item -> String? in
+            guard case .success(let text) = item.element else { return nil }
+            let clipped = String(text.prefix(limit))
+            return results.count > 1 ? "[Photo \(item.offset + 1)]\n\(clipped)" : clipped
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// For a model that takes no pictures: reads the photos in hand here and puts their text on the message they came
+    /// with. False when none of them had text (they are then kept for a model that can look at them).
+    private func readStoredPhotosHere() async -> Bool {
+        guard !currentPhotos.isEmpty, let read = readPhotoOnDevice,
+              let index = turns.lastIndex(where: { $0.role == .user && $0.thumbnail != nil }) else { return false }
+        guard let text = Self.combinedText(await readAll(currentPhotos, with: read)), turns.indices.contains(index) else { return false }
+        turns[index].photoText = text
+        currentPhotos = []
+        persist()
+        return true
     }
 
     func retry() async {
@@ -221,7 +273,7 @@ final class ChatSession {
     func clear() {
         guard !isBusy else { return }
         turns = []
-        currentPhoto = nil
+        currentPhotos = []
         persist()
     }
 
@@ -235,6 +287,14 @@ final class ChatSession {
         }
         for _ in 0..<ChatLimits.maxRoundsPerMessage {
             phase = .thinking
+            // A model that takes no pictures: the photos in hand are read here instead, so the chat carries on.
+            let readsImages = modelReadsImages()
+            if !readsImages, !currentPhotos.isEmpty, !(await readStoredPhotosHere()),
+               let last = turns.last(where: { $0.role == .user }), turns.last?.id == last.id, last.thumbnail != nil {
+                appendFailure(.imagesUnsupported, message: Self.noPhotoText)
+                return
+            }
+            let photos = generateWithImage == nil || !readsImages ? [] : currentPhotos
             let current = settings()
             let allowed = allowedNames
             let system = ChatPrompts.systemInstruction(
@@ -243,20 +303,26 @@ final class ChatSession {
                 linkedWord: linkedWord,
                 settings: current,
                 autoApplies: !current.askBeforeChanging,
-                hasPhoto: currentPhoto != nil && generateWithImage != nil,
+                hasPhoto: !photos.isEmpty,
+                photoCount: photos.count,
                 hasPhotoText: turns.contains { $0.photoText != nil }
             )
             let prompt = ChatPrompts.transcript(turns: turns)
-            let photo = generateWithImage == nil ? nil : currentPhoto
             let plain = generate, withImage = generateWithImage
             let call: (String) async -> Result<String, AIError> = { [self] text in
                 await timed {
-                    if let photo, let withImage { return await withImage(text, system, photo) }
+                    if !photos.isEmpty, let withImage { return await withImage(text, system, photos) }
                     return await plain(text, system)
                 }
             }
             let reply: ChatReply
             var outcome = await call(prompt)
+            // The model turned the photos down: read them here and ask again.
+            if case .failure(.imagesUnsupported) = outcome, !photos.isEmpty {
+                if await readStoredPhotosHere() { continue }
+                appendFailure(.imagesUnsupported, message: readPhotoOnDevice == nil ? nil : Self.noPhotoText)
+                return
+            }
             // A reply that could not be had: one lighter attempt (short conversation, no photo) before giving up.
             if case .failure(let error) = outcome, lightFallback, Self.worthALighterTry(error) {
                 statusNote = "Trying a lighter request…"
@@ -356,12 +422,14 @@ final class ChatSession {
         }
     }
 
-    private func appendFailure(_ error: AIError) {
+    static let noPhotoText = "This model can't read images, and no text was found in the photo."
+
+    private func appendFailure(_ error: AIError, message: String? = nil) {
         let text: String
         switch error {
         case .cancelled: text = "Stopped. Tap Retry to send it again."
         case .timeout: text = "The assistant didn't answer in time. Tap Retry, or try a shorter message."
-        default: text = error.userMessage
+        default: text = message ?? error.userMessage
         }
         turns.append(ChatTurn(role: .assistant, text: "", createdAt: now(), status: .failed, errorText: text))
         persist()
@@ -432,7 +500,8 @@ final class ChatSession {
 }
 
 /// A photo prepared for the next message: the full picture that is sent, and a small copy that stays in the chat.
-struct ChatAttachment: Equatable, Sendable {
+struct ChatAttachment: Equatable, Identifiable, Sendable {
+    let id = UUID()
     let image: AIImage
     let thumbnail: Data
 }
