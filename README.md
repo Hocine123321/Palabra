@@ -1,10 +1,10 @@
 # Palabra
 
-A native iPhone study app powered by Google AI. It is growing from a Spanish-vocabulary app into a general study app; see `AGENTS.md` for the architecture and the rules for changing it.
+A native iPhone study app powered by an AI model of your choice (Google Gemini, OpenRouter or Groq, with your own key). It is growing from a Spanish-vocabulary app into a general study app; see `AGENTS.md` for the architecture and the rules for changing it.
 
-**Vocabulary** (the current feature): enter a Spanish word; the app asks a Google AI model for three example paragraphs, meaning and usage, word forms and similar words, saves it permanently, lets you ask follow-up questions about it, and can play its pronunciation.
+**Vocabulary** (the current feature): enter a Spanish word; the app asks the AI model for three example paragraphs, meaning and usage, word forms and similar words, saves it permanently, lets you ask follow-up questions about it, and can play its pronunciation. A word added from the library goes through the offline queue: it is saved when the AI answers, even if you leave the app or the model fails first.
 
-**Library organization:** the AI can group your words into sections and tag them; search by word, meaning, section or `#tag`. See `docs/features/library-organization.md`.
+**Library organization:** the AI can group your words into sections and tag them; you can also place words, rename, merge and reorder sections by hand, and collapse them. **Smart Order** (on/off, no AI call) keeps series such as months, weekdays and numbers in their natural order. Search by word, meaning, section or `#tag`. See `docs/features/library-organization.md`.
 
 **Study:** flashcards with spaced repetition. Decks, a review screen, AI card generation from pasted notes; library words are mirrored into a "Vocabulary" deck.
 
@@ -12,7 +12,11 @@ A native iPhone study app powered by Google AI. It is growing from a Spanish-voc
 
 **Solve:** typed or photographed math problems, solved on the device first, then by Wolfram|Alpha (your own App ID, optional), then by Gemini.
 
-**Artifacts and Chat:** AI-built tables, charts, checklists and small apps that run in a locked-down web view, and an assistant that can read and (with your approval) change your library, decks and review list.
+**Artifacts and Chat:** AI-built tables, charts, checklists and small apps that run in a locked-down web view, and an assistant that can read and (with your approval) change your library, decks and review list. Chat takes up to 8 photos per message; a model that cannot read images is told so, and the text in the photos is read on the device instead.
+
+**Books and Mirror:** a reading shelf (`docs/features/books.md`), and an optional browser copy of the library once the phone is paired (`docs/features/mirroring.md`).
+
+**Providers:** each provider keeps its own key, model list and chosen model. Pronunciation is Gemini-only, so it uses your Gemini key whichever provider is active; words made under another provider still get their audio.
 
 **Reliability:** automatic retries, a backup key and backup models, and an offline queue for words added without a connection.
 
@@ -22,7 +26,7 @@ A native iPhone study app powered by Google AI. It is growing from a Spanish-voc
 2. Open the repository's **Actions** tab. The **Build** workflow starts automatically (or run it with *Run workflow*).
 3. When the `ipa` job finishes, download the artifact **Palabra-unsigned-ipa** and extract `Palabra-unsigned.ipa`.
 4. Sideload it with a tool that signs with your free Apple ID (AltStore, Sideloadly, or a Linux equivalent). Free certificates last 7 days; re-sign weekly.
-5. In the app, paste your Google AI API key (get one at https://aistudio.google.com/apikey).
+5. In the app, pick a provider and paste its API key (Gemini: https://aistudio.google.com/apikey). Pronunciation needs a Gemini key.
 
 The IPA is **unsigned by design**. It cannot be installed until a sideload tool signs it.
 
@@ -39,14 +43,16 @@ Some sideload tools rewrite the bundle id; if it changes, the on-device library 
 ~~~
 Palabra/App                  app entry, dependency container, navigation router
 Palabra/Core                 shared by every feature: AI client, audio, model catalogue, design system, storage
-Palabra/Features/Vocabulary  the Spanish word library (domain, storage, AI prompts, pronunciation, screens)
+Palabra/Features/Vocabulary  the Spanish word library (domain, storage, AI prompts, pronunciation, offline queue, screens)
 Palabra/Features/Study       flashcards and spaced repetition
 Palabra/Features/Solve       math solver (on-device, Wolfram|Alpha, Gemini)
 Palabra/Features/Artifacts   AI-built tables, charts and small apps
 Palabra/Features/Chat        the assistant
+Palabra/Features/Books       reading shelf
+Palabra/Features/Mirroring   browser copy of the library
 Palabra/Features/Review      Need Review list
 Palabra/Features/Resilience  retry, backup key and model settings
-Palabra/Features/Settings    app-wide settings and model picker
+Palabra/Features/Settings    app-wide settings, provider and model picker, app icons
 Palabra/Features/Onboarding  first-run screen
 PalabraTests                 unit tests (folders mirror Palabra/)
 PalabraUITests               UI tests (stubbed AI)
