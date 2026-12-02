@@ -54,6 +54,7 @@ struct RootView: View {
         // language change; a new identity rebuilds the tree as a relaunch would. Tab and path live in the router.
         .id(environment.appLanguage)
         .overlay(alignment: .top) { ResilienceOverlay() }
+        .overlay { EggOverlay() }
         // The deeper orange: toolbar text and link buttons need 4.5:1 on cream, and white labels on prominent buttons need it too.
         .tint(Theme.accentDeep)
         .preferredColorScheme(environment.appearanceMode.colorScheme)

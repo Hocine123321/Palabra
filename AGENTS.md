@@ -321,3 +321,7 @@ A quiet warm-neutral ground, muted paper cutouts behind Liquid Glass, and one ac
 - The mark (n + tilde) is centred on the middle of the space it sits in, measured from the rendered pixels, not by eye; keep it that way when redrawing an icon.
 - Adding an icon: add both sets, add the name to `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in project.yml, add a case to `AppIconChoice` with a tagline, and add the tagline to `ar.lproj`. `AppIconChoiceTests` fails when one of those is missing.
 - Frozen once shipped: the asset names (`Clasico`, `Medianoche`, `Sol`, `Pregunta`, `Olivo`, `BelleEpoque`, `Frontera`). iOS stores the name; a removed one falls back to the original icon.
+
+## Hidden extras
+
+- The app has a few hidden surprises (`EasterEggs`, `EggOverlay`). The owner wants to discover them, so **never describe them in a reply, summary, commit message or release note**: say how many there are and point to `docs/easter-eggs.md`, which is the only place they are listed. Guard every one with `EasterEggs.enabled` (off in tests) and keep the matcher pure and unit-tested.

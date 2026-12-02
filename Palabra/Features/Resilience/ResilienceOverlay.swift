@@ -37,6 +37,7 @@ struct ResilienceOverlay: View {
         case .modelSwitched(let name): return Text("Your model was removed, so I switched to \(name).")
         case .backupModel(let name): return Text("Using \(name) for now because your usual model is busy.")
         case .wordAdded(let word): return Text("Added \"\(word)\" to your library.")
+        case .verbatim(let text): return Text(verbatim: text)
         }
     }
 

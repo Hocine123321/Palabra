@@ -278,7 +278,9 @@ struct VocabularyLibraryView: View {
 
     @ViewBuilder
     private var emptyContent: some View {
-        if words.isEmpty {
+        if EasterEggs.enabled, let egg = EasterEggs.search(searchText) {
+            EmptyStateView(systemImage: egg.systemImage, title: LocalizedStringKey(egg.title), message: LocalizedStringKey(egg.message))
+        } else if words.isEmpty {
             EmptyStateView(systemImage: "text.book.closed", title: "Your library is empty", message: "Add the first Spanish word you'd like to learn.")
         } else if searchText.isEmpty, selectedTag == nil, kind == .words {
             EmptyStateView(systemImage: "textformat.abc", title: "No words yet", message: "Entries of more than one word are under Phrases.")
@@ -352,7 +354,13 @@ struct VocabularyLibraryView: View {
 
     private func submit() {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= 60, activeFlow == nil else { return }
+        guard !trimmed.isEmpty, activeFlow == nil else { return }
+        if EasterEggs.enabled, let egg = EasterEggs.typed(trimmed) {
+            inputText = ""
+            environment.play(egg)
+            return
+        }
+        guard trimmed.count <= 60 else { return }
         let key = WordKey.identity(trimmed)
         if let existing = environment.repository.find(key: key) {
             duplicateCandidate = existing

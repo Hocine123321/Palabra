@@ -145,7 +145,11 @@ final class WordQueueProcessor {
             }
             forget(id)
             environment.wordQueue.remove(id: id)
-            environment.resilience.post(.wordAdded(saved.spanish))
+            if EasterEggs.enabled, let egg = EasterEggs.saved(word: saved.spanish, total: environment.repository.wordCount()) {
+                environment.play(egg)
+            } else {
+                environment.resilience.post(.wordAdded(saved.spanish))
+            }
         case .failure(let error):
             if error == .offline {
                 // Doesn't count as a failed attempt — the outer loop waits for the network.

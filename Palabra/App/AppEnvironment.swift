@@ -21,6 +21,8 @@ final class AppEnvironment {
     @ObservationIgnored let speechAI: AIClient
     /// Shared state for retries, key switching and "what should I do?" questions.
     let resilience = ResilienceCenter()
+    /// Shake count and confetti for the hidden surprises (`EasterEggs`).
+    let eggs = EggCenter()
     /// Which models are working, learned from every request and from the Test buttons.
     let modelHealth: ModelHealthStore
     /// Bumped whenever `modelHealth` changes, so model lists redraw their marks.

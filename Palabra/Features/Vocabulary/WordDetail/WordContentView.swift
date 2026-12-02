@@ -26,6 +26,10 @@ struct WordContentView<Accessory: View>: View {
     let content: WordContent
     @ViewBuilder var accessory: () -> Accessory
     @State private var revealedExamples: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How many times the headword was tapped seven times in a row (see `WordWave`).
+    @State private var waves = 0
+    @State private var waving = false
     @State private var speaker = SentenceSpeaker()
     @State private var knownKeys: Set<String> = KnownWordKeys.cached.keys
     /// The word tapped inside an example sentence (asks: open it, or add it).
@@ -187,10 +191,7 @@ struct WordContentView<Accessory: View>: View {
                     Chip(text: content.forms.partOfSpeech, tint: paper)
                 }
                 HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                    Text(content.word)
-                        .font(Theme.Font.display)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(2)
+                    headword
                     Spacer(minLength: Theme.Spacing.sm)
                     accessory()
                 }
@@ -206,6 +207,36 @@ struct WordContentView<Accessory: View>: View {
             .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The word itself. Seven quick taps make it hop (letter by letter when it is short): see `WordWave`.
+    @ViewBuilder
+    private var headword: some View {
+        let word = content.word
+        let letterByLetter = EasterEggs.enabled && !reduceMotion && word.count <= EasterEggs.maxDancingLetters
+        Text(word)
+            .font(Theme.Font.display)
+            .minimumScaleFactor(0.6)
+            .lineLimit(2)
+            .opacity(waving && letterByLetter ? 0 : 1)
+            .overlay(alignment: .leading) {
+                if letterByLetter {
+                    WordWave(word: word, trigger: waves)
+                        .opacity(waving ? 1 : 0)
+                        .accessibilityHidden(true)
+                }
+            }
+            .modifier(WordHop(trigger: waves, active: EasterEggs.enabled && !reduceMotion && !letterByLetter))
+            .onTapGesture(count: 7) {
+                guard EasterEggs.enabled else { return }
+                waves += 1
+                waving = true
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_800_000_000)
+                    waving = false
+                }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: waves)
     }
 
     private func toggleExample(_ index: Int) {
@@ -246,5 +277,55 @@ enum KnownWordKeys {
         let keys = Set(repository.wordSummaries().map { WordKey.search($0.spanish) })
         cached = (count, keys)
         return keys
+    }
+}
+
+/// Each letter of the headword hops in turn, a wave from left to right. Only drawn after seven taps on the word.
+private struct WordWave: View {
+    let word: String
+    let trigger: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(word.enumerated()), id: \.offset) { index, letter in
+                Text(String(letter))
+                    .font(Theme.Font.display)
+                    .keyframeAnimator(initialValue: 0.0, trigger: trigger) { content, lift in
+                        content
+                            .offset(y: lift)
+                            .rotationEffect(.degrees(lift * (index % 2 == 0 ? 0.5 : -0.5)))
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            LinearKeyframe(0.0, duration: 0.05 * Double(index) + 0.01)
+                            CubicKeyframe(-18.0, duration: 0.16)
+                            CubicKeyframe(0.0, duration: 0.26)
+                        }
+                    }
+            }
+        }
+        .lineLimit(1)
+    }
+}
+
+/// A word too long for the letter wave hops as one piece instead.
+private struct WordHop: ViewModifier {
+    let trigger: Int
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, lift in
+                view.offset(y: lift)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(-14.0, duration: 0.16)
+                    CubicKeyframe(0.0, duration: 0.26)
+                    CubicKeyframe(-8.0, duration: 0.14)
+                    CubicKeyframe(0.0, duration: 0.2)
+                }
+            }
+        } else {
+            content
+        }
     }
 }

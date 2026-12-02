@@ -8,6 +8,16 @@ struct AddWordBar: View {
     var onSubmit: () -> Void
     @FocusState private var focused: Bool
 
+    /// The usual hint, or (on a few days and hours) another one: see `EasterEggs.placeholder`.
+    @ViewBuilder
+    private var field: some View {
+        if EasterEggs.enabled, let hint = EasterEggs.placeholder(now: Date()) {
+            TextField(hint, text: $text)
+        } else {
+            TextField("Add a Spanish word…", text: $text)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if focused {
@@ -24,7 +34,7 @@ struct AddWordBar: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.accentDeep)
                     .accessibilityHidden(true)
-                TextField("Add a Spanish word…", text: $text)
+                field
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)

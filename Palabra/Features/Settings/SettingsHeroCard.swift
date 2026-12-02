@@ -19,6 +19,7 @@ struct SettingsHeroCard: View {
                     Text(verbatim: "Palabra").font(Theme.Font.title)
                     if !version.isEmpty {
                         Text("Version \(version)").font(.footnote)
+                            .onTapGesture(count: 7) { if EasterEggs.enabled { environment.play(EasterEggs.versionTap) } }
                     }
                     status
                 }

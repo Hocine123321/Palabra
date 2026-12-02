@@ -48,6 +48,8 @@ final class ResilienceCenter {
         /// Answering with another model for now because the chosen one is busy or out of quota.
         case backupModel(String)
         case wordAdded(String)
+        /// A line that is already the text to show, in any language (not looked up in `Localizable.strings`).
+        case verbatim(String)
     }
 
     /// Each in-flight request reports its own retry, so concurrent requests can't erase
