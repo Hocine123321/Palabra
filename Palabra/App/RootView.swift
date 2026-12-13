@@ -5,12 +5,20 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
     @State private var dueCount = 0
+    @State private var readyToStudy = 0
 
     var body: some View {
         @Bindable var env = environment
         TabView(selection: $env.router.tab) {
             NavigationStack(path: $env.router.path) {
-                SpanishHomeView(studyDue: dueCount)
+                SpanishHomeView(
+                    readyToStudy: readyToStudy,
+                    onStartReview: { environment.router.openReview() },
+                    onLibraryCountChanged: {
+                        environment.syncVocabularyCards()
+                        refreshDueBadge()
+                    }
+                )
                     .navigationDestination(for: Router.Destination.self) { destination in
                         switch destination {
                         case .vocabulary:
@@ -72,6 +80,7 @@ struct RootView: View {
         .onChange(of: environment.router.tab) { _, _ in refreshDueBadge() }
         // Study is a screen of the Spanish stack now: leaving it (or any screen) refreshes the count shown on its card and the tab.
         .onChange(of: environment.router.path) { _, _ in refreshDueBadge() }
+        .onChange(of: environment.newCardsPerDay) { _, _ in refreshDueBadge() }
         // Picks up anything queued offline: once on launch, and again every
         // time the app returns to the foreground (a drain already in
         // progress, or an empty queue, makes this a no-op).
@@ -137,7 +146,13 @@ struct RootView: View {
     }
 
     private func refreshDueBadge() {
-        dueCount = DeckCounts.totalDue(environment.cards.counts(now: Date()))
+        let now = Date()
+        let counts = environment.cards.counts(now: now)
+        let due = DeckCounts.totalDue(counts)
+        let fresh = counts.values.reduce(0) { $0 + $1.new }
+        let allowance = fresh > 0 ? environment.cards.remainingNewCards(now: now, newLimit: environment.newCardsPerDay) : 0
+        dueCount = due
+        readyToStudy = due + min(fresh, allowance)
     }
 
     /// "Ask about this word": find or create the chat for the word (importing the word's old chat the first

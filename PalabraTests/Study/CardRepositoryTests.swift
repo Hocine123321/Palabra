@@ -159,6 +159,10 @@ final class CardRepositoryTests: XCTestCase {
         let deck = repository.createDeck(name: "Bio", drafts: drafts(3), now: now)
         let first = repository.cards(inDeck: deck.id)[0].id
         repository.record(cardID: first, grade: .good, now: now) // due tomorrow, so not in the queue
+        XCTAssertEqual(repository.remainingNewCards(now: now, newLimit: 2), 1)
+        XCTAssertEqual(repository.remainingNewCards(now: now, newLimit: 1), 0)
+        XCTAssertEqual(repository.remainingNewCards(now: now, newLimit: 0), 0)
+        XCTAssertEqual(repository.remainingNewCards(now: now.addingTimeInterval(86_400), newLimit: 2), 2)
         let queue = repository.studyQueue(deckID: nil, now: now, newLimit: 2)
         XCTAssertEqual(queue.count, 1) // 2 allowed - 1 already introduced today
         XCTAssertFalse(queue.contains { $0.id == first })

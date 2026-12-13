@@ -19,6 +19,7 @@ struct DeckDetailView: View {
     @State private var showDeleteConfirm = false
     @State private var showAddCard = false
     @State private var query = ""
+    @State private var remainingNewCards = Int.max
 
     private var visibleRows: [CardRow] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,7 +38,7 @@ struct DeckDetailView: View {
                 Button { path.append(.review(deckID)) } label: {
                     Label("Review This Deck", systemImage: "play.circle.fill")
                 }
-                .disabled(rows.isEmpty)
+                .disabled(dueCount == 0 && (newCount == 0 || remainingNewCards == 0))
                 .accessibilityIdentifier("reviewDeckButton")
                 if kind == .user {
                     Button { showAddCard = true } label: {
@@ -98,6 +99,7 @@ struct DeckDetailView: View {
         name = deck.name
         kind = deck.kind
         let now = Date()
+        remainingNewCards = environment.cards.remainingNewCards(now: now, newLimit: environment.newCardsPerDay)
         rows = environment.cards.cards(inDeck: deckID).map { card in
             let status: CardRow.Status = card.phase == .new ? .new : (card.due <= now ? .due : .later(card.due.timeIntervalSince(now)))
             return CardRow(id: card.id, front: card.front, back: card.back, status: status)

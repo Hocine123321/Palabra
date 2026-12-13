@@ -33,7 +33,7 @@ struct HubSummary: Equatable {
         self.highlight = highlight
     }
 
-    /// `words` must be newest first, which is how `WordRepository.allWords()` returns them.
+    /// `words` must be ordered newest first.
     init(newestFirst words: [Word], on date: Date = Date(), calendar: Calendar = .current) {
         self.init(
             wordCount: words.count,

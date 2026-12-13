@@ -1165,3 +1165,22 @@
 "Rename Section" = "إعادة تسمية القسم";
 "Delete this section?" = "حذف هذا القسم؟";
 "Its words are kept, and show under Not organized yet." = "تبقى كلماته وتظهر ضمن «غير منظّمة بعد».";
+
+
+/* Spanish hub and quality-of-life pass (Features/Spanish/SpanishHomeView.swift, Features/Vocabulary/Library/*, Features/Vocabulary/Queue/*) */
+"Study tools" = "أدوات الدراسة";
+"Start Review" = "ابدأ المراجعة";
+"1 card ready" = "بطاقة واحدة جاهزة";
+"%lld cards ready" = "%lld بطاقة جاهزة";
+"Build your Spanish library" = "ابنِ مكتبتك الإسبانية";
+"1 saved entry" = "مدخل محفوظ واحد";
+"%lld saved entries" = "%lld مدخلًا محفوظًا";
+"1 result" = "نتيجة واحدة";
+"%lld results" = "%lld نتيجة";
+"Clear Filters" = "مسح عوامل التصفية";
+"Try another tag or clear your filters." = "جرّب وسمًا آخر أو امسح عوامل التصفية.";
+"Use %lld characters or fewer." = "استخدم %lld حرفًا أو أقل.";
+"%lld to check" = "%lld بحاجة إلى مراجعة";
+"Remove this request?" = "حذف هذا الطلب؟";
+"Remove from Queue" = "حذف من قائمة الانتظار";
+"Palabra will stop trying to add %@." = "سيتوقف Palabra عن محاولة إضافة %@.";

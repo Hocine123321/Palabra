@@ -8,6 +8,8 @@ protocol CardRepository {
     func decks() -> [Deck]
     func cards(inDeck id: UUID) -> [Card]
     func counts(now: Date) -> [UUID: DeckCounts]
+    /// How many more new cards the person can start in this study day.
+    func remainingNewCards(now: Date, newLimit: Int) -> Int
     /// Due cards (oldest first) followed by new cards, capped by what is left of today's `newLimit`.
     /// `deckID == nil` means every deck.
     func studyQueue(deckID: UUID?, now: Date, newLimit: Int) -> [Card]
@@ -91,6 +93,11 @@ final class SwiftDataCardRepository: CardRepository {
         return result
     }
 
+    func remainingNewCards(now: Date, newLimit: Int) -> Int {
+        guard newLimit > 0 else { return 0 }
+        return max(0, newLimit - newCardsStudied(since: SRSScheduler.studyDayStart(for: now)))
+    }
+
     func studyQueue(deckID: UUID?, now: Date, newLimit: Int) -> [Card] {
         let newRaw = SRSPhase.new.rawValue
         let dueDescriptor: FetchDescriptor<Card>
@@ -101,8 +108,7 @@ final class SwiftDataCardRepository: CardRepository {
         }
         let due = (try? context.fetch(dueDescriptor)) ?? []
 
-        let startOfDay = SRSScheduler.studyDayStart(for: now)
-        let remaining = max(0, newLimit - newCardsStudied(since: startOfDay))
+        let remaining = remainingNewCards(now: now, newLimit: newLimit)
         // A fetch limit of 0 means "no limit" to the store, so never ask for it.
         guard remaining > 0 else { return due }
         var freshDescriptor: FetchDescriptor<Card>

@@ -10,8 +10,19 @@ final class LocalizationTests: XCTestCase {
     }
 
     // Localization is keyed by the English string; a missing key shows English inside an RTL layout.
-    func testArabicStringsHaveSpanishHubKey() throws {
+    func testArabicStringsHaveSpanishHubKeys() throws {
         XCTAssertFalse((try arabicTable()["Spanish"] ?? "").isEmpty)
+    }
+
+    func testArabicStringsHaveQualityOfLifeKeys() throws {
+        let table = try arabicTable()
+        let keys = [
+            "Study tools", "Start Review", "1 card ready", "%lld cards ready", "Build your Spanish library",
+            "1 saved entry", "%lld saved entries", "1 result", "%lld results", "Clear Filters",
+            "Try another tag or clear your filters.", "Use %lld characters or fewer.",
+            "%lld to check", "Remove this request?", "Remove from Queue", "Palabra will stop trying to add %@.",
+        ]
+        for key in keys { XCTAssertFalse((table[key] ?? "").isEmpty, "missing Arabic string: \(key)") }
     }
 
     func testArabicStringsHaveArtifactKeys() throws {

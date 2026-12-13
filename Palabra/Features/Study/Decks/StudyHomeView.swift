@@ -105,9 +105,10 @@ struct StudyHomeView: View {
     @State private var stats = StudyStats()
     @State private var showNewDeck = false
     @State private var lastExamPercent: Int?
+    @State private var remainingNewCards = Int.max
 
     private var totalDue: Int { rows.reduce(0) { $0 + $1.counts.due } }
-    private var totalNew: Int { rows.reduce(0) { $0 + $1.counts.new } }
+    private var totalNew: Int { min(rows.reduce(0) { $0 + $1.counts.new }, remainingNewCards) }
 
     var body: some View {
         ZStack {
@@ -294,7 +295,7 @@ struct StudyHomeView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("deckCard")
-                if row.counts.due + row.counts.new > 0 {
+                if row.counts.due > 0 || (row.counts.new > 0 && remainingNewCards > 0) {
                     Button { path.append(.review(row.id)) } label: {
                         Image(systemName: "play.fill")
                             .font(.body.weight(.semibold))
@@ -338,6 +339,7 @@ struct StudyHomeView: View {
         rows = environment.cards.decks().map {
             DeckRow(id: $0.id, name: $0.name, kind: $0.kind, counts: counts[$0.id] ?? DeckCounts())
         }
+        remainingNewCards = environment.cards.remainingNewCards(now: now, newLimit: environment.newCardsPerDay)
         stats = environment.cards.reviewStats(now: now)
         lastExamPercent = environment.exams.recent(limit: 1).first.map { Int(($0.fraction * 100).rounded()) }
     }

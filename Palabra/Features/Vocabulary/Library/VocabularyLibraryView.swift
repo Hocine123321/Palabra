@@ -71,9 +71,12 @@ struct VocabularyLibraryView: View {
                     TagFilterBar(tags: tagCounts, selected: $selectedTag)
                         .padding(.top, Theme.Spacing.sm)
                 }
+                if isFilteringResults && !words.isEmpty {
+                    filterSummary(resultCount: shown.count)
+                }
                 if shown.isEmpty {
-                    emptyContent.padding(.top, Theme.Spacing.xl)
-                } else if showSections {
+                    emptyContent.padding(.top, isFilteringResults ? Theme.Spacing.sm : Theme.Spacing.xl)
+                } else if showsGroupedResults {
                     SectionedLibraryView(
                         sections: LibrarySections.group(shown, order: environment.organizerSettings.sectionOrder, unorganizedTitle: "Not organized yet"),
                         layout: environment.libraryLayout,
@@ -234,6 +237,15 @@ struct VocabularyLibraryView: View {
         environment.organizerSettings.groupIntoSections && words.contains { $0.category != nil }
     }
 
+    private var hasSearchQuery: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isFilteringResults: Bool { hasSearchQuery || selectedTag != nil || kind != .all }
+
+    /// Search and tag matches are always visible, even when their usual sections are collapsed.
+    private var showsGroupedResults: Bool { !hasSearchQuery && selectedTag == nil && showSections }
+
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .newest }
 
     private var kind: LibraryKind { LibraryKind(rawValue: kindRaw) ?? .all }
@@ -276,18 +288,60 @@ struct VocabularyLibraryView: View {
         return tags
     }
 
+    private func filterSummary(resultCount: Int) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.sm) {
+                resultLabel(resultCount)
+                Spacer(minLength: Theme.Spacing.sm)
+                clearFiltersButton
+            }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                resultLabel(resultCount)
+                clearFiltersButton
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.top, Theme.Spacing.sm)
+    }
+
+    private func resultLabel(_ count: Int) -> some View {
+        (count == 1 ? Text("1 result") : Text("\(count) results"))
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Theme.inkSecondary)
+            .accessibilityIdentifier("libraryResultCount")
+    }
+
+    private var clearFiltersButton: some View {
+        Button {
+            searchText = ""
+            selectedTag = nil
+            kindRaw = LibraryKind.all.rawValue
+        } label: {
+            Label("Clear Filters", systemImage: "xmark.circle")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.accentDeep)
+        .accessibilityIdentifier("libraryClearFilters")
+    }
+
     @ViewBuilder
     private var emptyContent: some View {
         if EasterEggs.enabled, let egg = EasterEggs.search(searchText) {
             EmptyStateView(systemImage: egg.systemImage, title: LocalizedStringKey(egg.title), message: LocalizedStringKey(egg.message))
         } else if words.isEmpty {
             EmptyStateView(systemImage: "text.book.closed", title: "Your library is empty", message: "Add the first Spanish word you'd like to learn.")
-        } else if searchText.isEmpty, selectedTag == nil, kind == .words {
+        } else if !hasSearchQuery, selectedTag == nil, kind == .words {
             EmptyStateView(systemImage: "textformat.abc", title: "No words yet", message: "Entries of more than one word are under Phrases.")
-        } else if searchText.isEmpty, selectedTag == nil, kind == .phrases {
+        } else if !hasSearchQuery, selectedTag == nil, kind == .phrases {
             EmptyStateView(systemImage: "text.bubble", title: "No phrases yet", message: "Add a phrase or a sentence, like \"cómo estás\", and it will show up here.")
-        } else {
+        } else if hasSearchQuery {
             EmptyStateView(systemImage: "magnifyingglass", title: "No matches", message: "No saved words match \"\(searchText)\".")
+        } else {
+            EmptyStateView(systemImage: "line.3.horizontal.decrease", title: "No matches", message: "Try another tag or clear your filters.")
         }
     }
 

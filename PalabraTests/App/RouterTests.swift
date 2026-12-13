@@ -60,6 +60,16 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.path, [.studyHome, .study(.deck(deck))])
     }
 
+    func testOpenReviewSelectsSpanishAndKeepsStudyHomeUnderTheSession() {
+        let router = Router()
+        router.tab = .books
+        router.path = [.vocabulary, .wordDetail(UUID())]
+        router.openReview()
+        router.openReview()
+        XCTAssertEqual(router.tab, .spanish)
+        XCTAssertEqual(router.path, [.studyHome, .study(.review(nil))])
+    }
+
     func testStudyRoutesReadAndReplaceOnlyTheStudyScreens() {
         let router = Router()
         let deck = UUID()

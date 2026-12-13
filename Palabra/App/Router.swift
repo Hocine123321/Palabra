@@ -54,6 +54,12 @@ final class Router {
         if path.first != .studyHome { path = [.studyHome] }
     }
 
+    /// Starts an all-deck review with Study underneath it, so Back goes to the decks.
+    func openReview() {
+        tab = .spanish
+        path = [.studyHome, .study(.review(nil))]
+    }
+
     /// Settings is its own tab, so this works the same from every tab.
     func openSettings() { tab = .settings }
 
