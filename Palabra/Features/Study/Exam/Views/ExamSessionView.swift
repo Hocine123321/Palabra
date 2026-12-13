@@ -13,6 +13,10 @@ struct ExamSessionView: View {
     @State private var speaker = SentenceSpeaker()
     @State private var savedID: UUID?
     @State private var confirmEnd = false
+    /// The plan shown while the questions are being made.
+    @State private var plan: ExamPlan?
+    /// How this exam compares with the ones before it, worked out before it is saved.
+    @State private var benchmark = ExamBenchmark.none
 
     private var running: Bool { session != nil && session?.phase != .finished }
 
@@ -22,12 +26,7 @@ struct ExamSessionView: View {
             if let session {
                 content(session)
             } else if preparing {
-                VStack(spacing: Theme.Spacing.md) {
-                    ProgressView()
-                    Text(config.useAI ? LocalizedStringKey("Writing your questions…") : LocalizedStringKey("Preparing your exam…"))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.inkSecondary)
-                }
+                preparingCard
             } else {
                 ScrollView {
                     EmptyStateView(
@@ -87,7 +86,8 @@ struct ExamSessionView: View {
         if session.phase == .finished {
             ExamSummaryView(
                 records: session.records, config: config, duration: session.duration,
-                notice: notice, autoCoach: config.useAI, path: $path
+                notice: notice, autoCoach: config.useAI, skipped: session.skippedCount,
+                benchmark: benchmark, path: $path
             )
         } else if let question = session.current {
             ExamQuestionView(session: session, question: question, speaker: speaker)
@@ -95,10 +95,32 @@ struct ExamSessionView: View {
         }
     }
 
+    /// While the questions are being made: what was asked for, ticking over, so the wait has a shape.
+    private var preparingCard: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            ProgressView()
+            Text(config.useAI ? LocalizedStringKey("Writing your questions…") : LocalizedStringKey("Preparing your exam…"))
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSecondary)
+            if let plan, plan.canStart {
+                Text("\(plan.questionCount) questions · about \(plan.estimatedMinutes) min")
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSecondary)
+            }
+        }
+        .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity)
+        .glassCard()
+        .padding(Theme.Spacing.md)
+    }
+
     // MARK: - Building
 
     private func prepare() async {
         let words = environment.examWords()
+        plan = ExamPlan(config: config, words: words)
+        // Worked out before this exam is saved, so "your last exam" is really the one before it.
+        benchmark = ExamBenchmark.make(percents: environment.exams.recent(limit: 31).map { Int(($0.fraction * 100).rounded()) })
         let stats = environment.exams.wordStats(lastExams: 30)
         let capabilities = ExamCapabilities(speech: environment.speech.isAvailable)
         let seed = UInt64.random(in: UInt64.min...UInt64.max)

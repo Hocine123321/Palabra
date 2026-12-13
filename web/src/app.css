@@ -51,6 +51,20 @@ h1 { font-size: 1.6rem; margin: 0 0 0.75rem; }
 .button:focus-visible { outline: 3px solid var(--accent-deep); outline-offset: 2px; }
 .secondary-button { background: var(--fill); color: var(--ink); }
 
+/* Pairing has its own focused workspace, with the code kept on a white scanning surface. */
+.pairing-screen {
+  max-inline-size: 34rem;
+  margin-block: clamp(1rem, 6vh, 4rem);
+  padding: clamp(1.5rem, 5vw, 3rem);
+  background: var(--surface);
+  border: 1px solid var(--fill);
+  border-radius: 1.75rem;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.08);
+}
+.pairing-eyebrow { color: var(--accent-deep); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pairing-screen .qr-box { margin-block: 1.5rem; border: 1px solid var(--fill); }
+.pairing-screen .status { font-weight: 600; }
+
 .qr-box { inline-size: min(20rem, 100%); margin-block: 1rem; padding: 0.5rem; border-radius: 1rem; background: #ffffff; }
 .qr { display: block; inline-size: 100%; block-size: auto; }
 

@@ -79,7 +79,7 @@ export async function credentialsFromWrap(wrap) {
     deviceId: wrap.deviceId,
     deviceToken: wrap.deviceToken,
     keys: await importDataKey(wrap.dataKey),
-    epoch: 0,
+    epoch: wrap.epoch ?? 0,
     deviceKey: wrap.deviceKey ? await importDeviceKey(wrap.deviceKey) : null,
   };
 }

@@ -28,12 +28,12 @@ function parseLink(link) {
 }
 
 /** A JavaScript stand-in for the phone: joins and replies the way plan 2's Swift phone does. */
-async function fakePhone(fetchImpl, link, { wrapKeyOverride, deviceKey } = {}) {
+async function fakePhone(fetchImpl, link, { wrapKeyOverride, deviceKey, epoch } = {}) {
   const { pairId, browserPub, nonce } = parseLink(link);
   const keys = await generatePairKeys();
   const join = await fetchImpl(`${ORIGIN}/api/pair/${pairId}/join`, { method: "POST", body: JSON.stringify({ phonePub: encode(keys.publicRaw) }) });
   const code = await matchCode(browserPub, keys.publicRaw, nonce);
-  const secrets = { mirrorId: "MIRRORID", deviceId: "DEVICEID", deviceToken: "TOKEN", dataKey: encode(new Uint8Array(32).fill(7)), ...(deviceKey ? { deviceKey: encode(deviceKey) } : {}) };
+  const secrets = { mirrorId: "MIRRORID", deviceId: "DEVICEID", deviceToken: "TOKEN", dataKey: encode(new Uint8Array(32).fill(7)), ...(deviceKey ? { deviceKey: encode(deviceKey) } : {}), ...(epoch !== undefined ? { epoch } : {}) };
   async function reply() {
     const kPair = wrapKeyOverride ?? (await deriveKPair(keys.privateKey, browserPub, nonce));
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -154,6 +154,17 @@ test("qrTree is an svg with a path and no inline styles", () => {
   assert.ok(tags.includes("path"));
   const path = (function find(n) { return n.tag === "path" ? n : n.children.filter((c) => typeof c !== "string").map(find).find(Boolean); })(tree);
   assert.ok(path.attrs.d.length > 10);
+});
+
+test("a newly paired computer starts at the phone's current epoch", async () => {
+  const { fetchImpl, pairing } = harness();
+  const { link } = await pairing.start();
+  const phone = await fakePhone(fetchImpl, link, { deviceKey: new Uint8Array(32).fill(4), epoch: 3 });
+  await pairing.poll();
+  await phone.reply();
+  await pairing.poll();
+  const creds = await credentialsFromWrap(await pairing.accept());
+  assert.equal(creds.epoch, 3);
 });
 
 test("the wrap's device key becomes a non-extractable decrypt-only key, and an older phone's wrap gives null", async () => {

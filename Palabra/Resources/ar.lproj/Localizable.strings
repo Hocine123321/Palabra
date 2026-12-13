@@ -1184,3 +1184,43 @@
 "Remove this request?" = "حذف هذا الطلب؟";
 "Remove from Queue" = "حذف من قائمة الانتظار";
 "Palabra will stop trying to add %@." = "سيتوقف Palabra عن محاولة إضافة %@.";
+
+
+
+/* Exam overhaul (Features/Study/Exam/*): the plan before an exam, the progress strip, the result's comparison, the
+   month-by-month history. */
+"questions" = "أسئلة";
+"minutes" = "دقائق";
+"words" = "كلمات";
+"Fresh sentences and checked answers from your AI model." = "جمل جديدة وإجابات مُصحَّحة من نموذج الذكاء الاصطناعي الخاص بك.";
+"Made from your own words. No connection needed." = "مصنوع من كلماتك. لا يحتاج إلى اتصال.";
+"A Section or a Tag" = "قسم أو وسم";
+"About %lld min" = "نحو %lld دقيقة";
+"Pick at least one skill." = "اختر مهارة واحدة على الأقل.";
+"This choice has no words yet." = "لا توجد كلمات في هذا الاختيار بعد.";
+"%lld questions · about %lld min" = "%lld سؤالًا · نحو %lld دقيقة";
+"Question %lld of %lld" = "السؤال %lld من %lld";
+"%lld in a row" = "%lld متتالية";
+"Meanings" = "المعاني";
+"Word bank" = "بنك الكلمات";
+"Your best score so far" = "أفضل نتيجة لك حتى الآن";
+"This is your first exam." = "هذا اختبارك الأول.";
+"%lld points higher than your last exam" = "أعلى بـ %lld نقطة من اختبارك السابق";
+"%lld points lower than your last exam" = "أقل بـ %lld نقطة من اختبارك السابق";
+"Added to Need Review" = "أُضيفت إلى «تحتاج مراجعة»";
+"Average" = "المتوسط";
+"Best" = "الأفضل";
+"1 exam" = "اختبار واحد";
+"%lld exams" = "%lld اختبارًا";
+"1 try" = "محاولة واحدة";
+"%lld tries" = "%lld محاولات";
+"Last score: %lld out of 100" = "آخر نتيجة: %lld من 100";
+"1 skipped" = "سؤال واحد متخطّى";
+"%lld skipped" = "%lld أسئلة متخطّاة";
+"There aren't enough words for that many questions." = "لا توجد كلمات كافية لهذا العدد من الأسئلة.";
+
+
+"The server couldn't complete pairing. Check your Worker deployment and try again." = "تعذّر على الخادم إكمال الاقتران. تحقق من نشر Worker وحاول مرة أخرى.";
+"This pairing code is invalid. Refresh the computer's page and scan the new code." = "رمز الاقتران غير صالح. حدّث صفحة الحاسوب وامسح الرمز الجديد.";
+
+"The code expired or the pairing service was not found. Refresh the computer's page and check the Worker deployment." = "انتهت صلاحية الرمز أو تعذّر العثور على خدمة الاقتران. حدّث صفحة الحاسوب وتحقق من نشر Worker.";

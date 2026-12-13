@@ -256,6 +256,22 @@ struct ExamAnswerRecord: Codable, Equatable, Identifiable, Sendable {
     var isPartial: Bool { score >= 0.3 && score < 0.99 }
 }
 
+/// How one question of a running exam went, for the progress strip and the result screen.
+enum ExamOutcome: Equatable, Sendable {
+    case right, almost, wrong
+
+    /// The same bands `ExamAnswerRecord.isCorrect` / `isPartial` use.
+    init(score: Double) {
+        if score >= 0.99 {
+            self = .right
+        } else if score >= 0.3 {
+            self = .almost
+        } else {
+            self = .wrong
+        }
+    }
+}
+
 /// How one word has gone in recent exams.
 struct ExamWordStat: Equatable, Sendable {
     var attempts = 0

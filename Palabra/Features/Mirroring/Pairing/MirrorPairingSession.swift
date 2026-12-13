@@ -8,7 +8,7 @@ import Observation
 @Observable
 final class MirrorPairingSession {
     enum Failure: Equatable {
-        case slotTaken, expired, offline, alreadyPairedElsewhere, tooManyComputers, rateLimited, other
+        case slotTaken, expired, offline, alreadyPairedElsewhere, tooManyComputers, rateLimited, server, invalidKey, other
     }
 
     enum Phase: Equatable {
@@ -61,7 +61,7 @@ final class MirrorPairingSession {
             // Done before anything is sent: a link with a bad key reaches the network never.
             agreed = try MirrorCrypto.agree(privateKey: key, otherPublic: link.browserPublic, nonce: link.nonce)
         } catch {
-            phase = .failed(.other)
+            phase = .failed(.invalidKey)
             return
         }
         do {
@@ -89,7 +89,7 @@ final class MirrorPairingSession {
             addedDevice = (stored.mirrorID, stored.bearer, deviceID)
 
             let deviceKey = Base64URL.encode(randomBytes(32))
-            let wrap: [String: Any] = ["v": 1, "mirrorId": stored.mirrorID, "deviceId": deviceID, "deviceToken": deviceToken, "dataKey": stored.dataKey, "deviceKey": deviceKey]
+            let wrap: [String: Any] = ["v": 1, "mirrorId": stored.mirrorID, "deviceId": deviceID, "deviceToken": deviceToken, "dataKey": stored.dataKey, "deviceKey": deviceKey, "epoch": stored.epoch]
             let sealed = try MirrorCrypto.sealWrap(key: kPair, pairID: link.pairID, plaintext: try JSONSerialization.data(withJSONObject: wrap))
             try await client.pairReply(pairID: link.pairID, sealed: sealed)
 
@@ -143,6 +143,7 @@ final class MirrorPairingSession {
             if status == 409 && code == "too_many_devices" { return .tooManyComputers }
             if status == 404 || status == 410 { return .expired }
             if status == 429 { return .rateLimited }
+            if status >= 500 { return .server }
             return .other
         }
     }

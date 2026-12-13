@@ -168,6 +168,9 @@ test("a wrap with a deviceKey returns it, one without returns null, a wrong-size
     return new Uint8Array([...iv, ...ct]);
   };
   const good = { v: 1, mirrorId: "M", deviceId: "D", deviceToken: "T", dataKey: encode(new Uint8Array(32)) };
+  assert.equal((await openWrap(kPair, P.pairId, await seal(good))).epoch, 0);
+  assert.equal((await openWrap(kPair, P.pairId, await seal({ ...good, epoch: 3 }))).epoch, 3);
+  for (const epoch of [-1, 1.5, "1"]) await assert.rejects(openWrap(kPair, P.pairId, await seal({ ...good, epoch })), CryptoFailure);
   const withKey = await openWrap(kPair, P.pairId, await seal({ ...good, deviceKey: encode(new Uint8Array(32).fill(7)) }));
   assert.deepEqual(withKey.deviceKey, new Uint8Array(32).fill(7));
   await assert.rejects(openWrap(kPair, P.pairId, await seal({ ...good, deviceKey: encode(new Uint8Array(5)) })), CryptoFailure);

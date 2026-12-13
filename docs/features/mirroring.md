@@ -20,6 +20,12 @@ The Worker is deployed by GitHub Actions from this repository. Without the two s
 5. Run the **Mirror** workflow by hand (Actions, Mirror, Run workflow), or push a change under `worker/` or `web/`.
 6. Open the finished run: the deployed address (`https://palabra-mirror.<you>.workers.dev`) is in the run summary.
 
+## Pairing troubleshooting
+
+Open the deployed Worker's address on the computer, then scan its current QR code from Settings → Mirroring on the phone. Keep the page open and compare the four digits on both devices before confirming on both. Codes expire after two minutes; refresh the page for a new one. If the phone reports a server error, check the Mirror workflow and Worker deployment; both devices must be able to reach the same HTTPS address. Pairing with another Worker requires turning Mirroring off first, which forgets the phone's existing mirror keys.
+
+A newly paired browser receives the current key epoch inside the encrypted wrap, so it can join after another computer has been removed and the key rotated. Older wraps without an epoch are treated as epoch zero.
+
 ## API
 
 JSON in and out; errors are `{"error": "<code>"}`; no CORS headers (same origin only); responses are `Cache-Control: no-store`.

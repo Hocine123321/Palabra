@@ -12,7 +12,13 @@ struct ExamChoiceView: View {
         VStack(spacing: Theme.Spacing.sm) {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                 Button { onPick(index) } label: {
-                    HStack(spacing: Theme.Spacing.sm) {
+                    HStack(spacing: Theme.Spacing.sm + 2) {
+                        // A, B, C, D: a shape to remember the pick by, and easier to talk about.
+                        Text(verbatim: letter(index))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(tint(index))
+                            .frame(width: 26, height: 26)
+                            .background(tint(index).opacity(0.14), in: Circle())
                         Text(verbatim: option)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.ink)
@@ -37,6 +43,11 @@ struct ExamChoiceView: View {
                 .accessibilityIdentifier("examOption-\(index)")
             }
         }
+    }
+
+    private func letter(_ index: Int) -> String {
+        let letters = ["A", "B", "C", "D", "E", "F"]
+        return index < letters.count ? letters[index] : "\(index + 1)"
     }
 
     /// What the colour and icon say, for VoiceOver.
@@ -128,14 +139,26 @@ struct ExamReorderView: View {
             .innerFill()
             .accessibilityIdentifier("examReorderAnswer")
 
-            FlowLayout {
-                ForEach(Array(tokens.indices), id: \.self) { index in
-                    if !placed.contains(index) {
-                        chip(tokens[index], placed: false) { placed.append(index) }
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                HStack {
+                    Text("Word bank").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
+                    Spacer(minLength: 0)
+                    if !placed.isEmpty {
+                        Button { placed.removeAll() } label: { Text("Clear") }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.inkSecondary)
+                            .accessibilityIdentifier("examReorderClear")
                     }
                 }
+                FlowLayout {
+                    ForEach(Array(tokens.indices), id: \.self) { index in
+                        if !placed.contains(index) {
+                            chip(tokens[index], placed: false) { placed.append(index) }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button { session.answerOrder(placed.map { tokens[$0] }) } label: { Text("Check") }
                 .buttonStyle(.primary)
@@ -149,6 +172,7 @@ struct ExamReorderView: View {
         }
         // Spanish reads left to right whatever the app language is.
         .environment(\.layoutDirection, .leftToRight)
+        .sensoryFeedback(.selection, trigger: placed.count)
     }
 
     private func chip(_ text: String, placed: Bool, action: @escaping () -> Void) -> some View {
@@ -176,24 +200,32 @@ struct ExamMatchView: View {
     @State private var wrongRight: Int?
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-            VStack(spacing: Theme.Spacing.sm) {
-                ForEach(pairs.indices, id: \.self) { index in
-                    cell(pairs[index].left, state: leftState(index)) {
-                        guard !matched.contains(index) else { return }
-                        selectedLeft = index
-                        wrongRight = nil
-                    }
-                    .accessibilityIdentifier("examMatchLeft-\(index)")
-                }
+        VStack(spacing: Theme.Spacing.sm + 2) {
+            HStack {
+                Text("Words").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
+                Spacer(minLength: 0)
+                Text("Meanings").font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
             }
-            VStack(spacing: Theme.Spacing.sm) {
-                ForEach(rightOrder, id: \.self) { index in
-                    cell(pairs[index].right, state: rightState(index)) { pickRight(index) }
-                        .accessibilityIdentifier("examMatchRight-\(index)")
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                VStack(spacing: Theme.Spacing.sm) {
+                    ForEach(pairs.indices, id: \.self) { index in
+                        cell(pairs[index].left, state: leftState(index)) {
+                            guard !matched.contains(index) else { return }
+                            selectedLeft = index
+                            wrongRight = nil
+                        }
+                        .accessibilityIdentifier("examMatchLeft-\(index)")
+                    }
+                }
+                VStack(spacing: Theme.Spacing.sm) {
+                    ForEach(rightOrder, id: \.self) { index in
+                        cell(pairs[index].right, state: rightState(index)) { pickRight(index) }
+                            .accessibilityIdentifier("examMatchRight-\(index)")
+                    }
                 }
             }
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: mistakes)
         .onAppear {
             guard rightOrder.isEmpty else { return }
             var order = Array(pairs.indices)

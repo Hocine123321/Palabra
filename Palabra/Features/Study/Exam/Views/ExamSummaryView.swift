@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The result of an exam: the score, how each skill went, the missed words, and what to do about them. Used right
-/// after an exam and when opening a saved one.
+/// The result of an exam: the score, how it compares with earlier ones, how each skill went, the missed words, and what
+/// to do about them. Used right after an exam and when opening a saved one.
 struct ExamSummaryView: View {
     let records: [ExamAnswerRecord]
     let config: ExamConfig
@@ -10,6 +10,10 @@ struct ExamSummaryView: View {
     var notice: String?
     /// Ask the AI for a coach's summary as soon as the screen opens (otherwise there is a button).
     var autoCoach = false
+    /// Questions taken out of the exam (skipped, or impossible to answer): not part of the score.
+    var skipped = 0
+    /// How this exam compares with the ones before it (empty for a first exam).
+    var benchmark = ExamBenchmark.none
     @Binding var path: [StudyRoute]
 
     @Environment(AppEnvironment.self) private var environment
@@ -58,23 +62,58 @@ struct ExamSummaryView: View {
 
     // MARK: - Cards
 
+    /// The score as a hero: the ring, the headline, how it compares, and how long it took.
     private var scoreCard: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            StudyProgressRing(fraction: Double(percent) / 100, label: percent)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(headline).font(Theme.Font.heading).foregroundStyle(Theme.ink)
-                    .accessibilityIdentifier("examScoreHeadline")
-                Text("\(correctCount) of \(records.count) right")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSecondary)
-                Text(durationText).font(.caption).foregroundStyle(Theme.inkSecondary)
+        CutoutCard(tint: Theme.tileTints[1]) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack(spacing: Theme.Spacing.md + 2) {
+                    StudyProgressRing(
+                        fraction: Double(percent) / 100, label: percent,
+                        track: Theme.onTint.opacity(0.22), progress: Theme.onTint, ink: Theme.onTint, size: 84
+                    )
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(headline).font(Theme.Font.heading)
+                            .accessibilityIdentifier("examScoreHeadline")
+                        Text("\(correctCount) of \(records.count) right")
+                            .font(.subheadline)
+                            .opacity(0.75)
+                        Text(durationText).font(.caption).opacity(0.7)
+                        if skipped == 1 {
+                            Text("1 skipped").font(.caption).opacity(0.7)
+                        } else if skipped > 1 {
+                            Text("\(skipped) skipped").font(.caption).opacity(0.7)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                benchmarkLine
             }
-            Spacer(minLength: 0)
+            .padding(Theme.Spacing.md + 2)
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous))
         .accessibilityIdentifier("examScoreCard")
+    }
+
+    /// "Your best score so far", or how far this one moved from the last.
+    @ViewBuilder
+    private var benchmarkLine: some View {
+        if benchmark.isNewBest(percent) {
+            Label("Your best score so far", systemImage: "star.fill")
+                .font(.footnote.weight(.semibold))
+                .accessibilityIdentifier("examBestLabel")
+        } else if let change = benchmark.change(from: percent) {
+            if change >= 0 {
+                Label("\(abs(change)) points higher than your last exam", systemImage: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("examChangeLabel")
+            } else {
+                Label("\(abs(change)) points lower than your last exam", systemImage: "arrow.down.right")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("examChangeLabel")
+            }
+        } else if benchmark.examCount == 0 {
+            Text("This is your first exam.").font(.footnote).opacity(0.7)
+        }
     }
 
     private var headline: LocalizedStringKey {
@@ -97,16 +136,23 @@ struct ExamSummaryView: View {
     private var skillsCard: some View {
         let skills = ExamScoring.bySkill(records)
         if skills.count > 1 {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 Text("By skill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
                 ForEach(Array(skills.enumerated()), id: \.offset) { _, entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(LocalizedStringKey(entry.skill.title)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                            Spacer()
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Image(systemName: entry.skill.systemImage)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.accentDeep)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(LocalizedStringKey(entry.skill.title)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                                Text("\(entry.count) questions").font(.caption).foregroundStyle(Theme.inkSecondary)
+                            }
+                            Spacer(minLength: 0)
                             Text(verbatim: "\(Int((entry.fraction * 100).rounded()))%")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(Theme.inkSecondary)
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(entry.fraction >= 0.7 ? Theme.success : (entry.fraction >= 0.5 ? Theme.accentDeep : Theme.error))
                         }
                         StudyProgressTrack(fraction: entry.fraction)
                     }
@@ -158,10 +204,10 @@ struct ExamSummaryView: View {
     }
 
     private var missedCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Text("To review").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
             ForEach(missed) { record in
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(verbatim: record.headword).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
                         Spacer(minLength: 0)
@@ -170,10 +216,10 @@ struct ExamSummaryView: View {
                         }
                     }
                     if !record.given.isEmpty, record.kind != .matchPairs {
-                        Text(verbatim: "✗ \(record.given)").font(.footnote).foregroundStyle(Theme.error)
+                        answerLine(record.given, symbol: "xmark", tint: Theme.error)
                     }
                     if !record.expected.isEmpty, record.kind != .matchPairs {
-                        Text(verbatim: "✓ \(record.expected)").font(.footnote).foregroundStyle(Theme.success)
+                        answerLine(record.expected, symbol: "checkmark", tint: Theme.success)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -185,6 +231,16 @@ struct ExamSummaryView: View {
         .glassCard()
     }
 
+    /// What was written next to what was right, marked with a small coloured tick or cross.
+    private func answerLine(_ text: String, symbol: String, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs + 2) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(tint)
+            Text(verbatim: text).font(.footnote).foregroundStyle(Theme.inkSecondary)
+        }
+    }
+
     private var actions: some View {
         VStack(spacing: Theme.Spacing.sm) {
             Button { practiceMissed() } label: {
@@ -192,12 +248,20 @@ struct ExamSummaryView: View {
             }
             .buttonStyle(.primary)
             .accessibilityIdentifier("practiceMissedButton")
-            Button { flaggedCount = environment.flagExamMisses(records) } label: {
-                Label("Add Them to Need Review", systemImage: "flag").frame(maxWidth: .infinity)
+            if flaggedCount == nil {
+                Button { flaggedCount = environment.flagExamMisses(records) } label: {
+                    Label("Add Them to Need Review", systemImage: "flag").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassAction)
+                .accessibilityIdentifier("flagMissedButton")
+            } else {
+                Label("Added to Need Review", systemImage: "checkmark")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accentDeep)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .accessibilityIdentifier("flagMissedButton")
             }
-            .buttonStyle(.glassAction)
-            .disabled(flaggedCount != nil)
-            .accessibilityIdentifier("flagMissedButton")
             if let flaggedCount {
                 Text("\(flaggedCount) words added to Need Review.")
                     .font(.caption)

@@ -105,6 +105,8 @@ struct StudyHomeView: View {
     @State private var stats = StudyStats()
     @State private var showNewDeck = false
     @State private var lastExamPercent: Int?
+    /// The last few exam scores, oldest first, for the exam tile.
+    @State private var examTrend: [Int] = []
     @State private var remainingNewCards = Int.max
 
     private var totalDue: Int { rows.reduce(0) { $0 + $1.counts.due } }
@@ -240,6 +242,10 @@ struct StudyHomeView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Theme.accentDeep)
                         }
+                        if examTrend.count > 1 {
+                            ExamScoreTrend(percents: examTrend, barWidth: 9, maxHeight: 20)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
@@ -341,6 +347,8 @@ struct StudyHomeView: View {
         }
         remainingNewCards = environment.cards.remainingNewCards(now: now, newLimit: environment.newCardsPerDay)
         stats = environment.cards.reviewStats(now: now)
-        lastExamPercent = environment.exams.recent(limit: 1).first.map { Int(($0.fraction * 100).rounded()) }
+        let recentExams = environment.exams.recent(limit: 8)
+        lastExamPercent = recentExams.first.map { Int(($0.fraction * 100).rounded()) }
+        examTrend = Array(recentExams.reversed().map { Int(($0.fraction * 100).rounded()) })
     }
 }

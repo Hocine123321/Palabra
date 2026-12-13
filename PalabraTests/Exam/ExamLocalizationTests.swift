@@ -38,4 +38,23 @@ final class ExamLocalizationTests: XCTestCase {
             XCTAssertFalse((table[key] ?? "").isEmpty, key)
         }
     }
+
+    /// The overhaul's own wording: the plan, the strip, the comparison and the history.
+    func testTheOverhaulWordingHasArabicText() throws {
+        let table = try arabicTable()
+        let keys = [
+            "questions", "minutes", "words", "Fresh sentences and checked answers from your AI model.",
+            "Made from your own words. No connection needed.", "A Section or a Tag", "Clear",
+            "About %lld min", "Pick at least one skill.", "This choice has no words yet.",
+            "%lld questions · about %lld min", "Question %lld of %lld", "%lld in a row",
+            "Meanings", "Word bank",
+            "Your best score so far", "This is your first exam.",
+            "%lld points higher than your last exam", "%lld points lower than your last exam",
+            "Added to Need Review",
+            "Average", "Best", "1 exam", "%lld exams", "1 try", "%lld tries", "Last score: %lld out of 100",
+            "1 skipped", "%lld skipped",
+            "There aren't enough words for that many questions.",
+        ]
+        for key in keys { XCTAssertFalse((table[key] ?? "").isEmpty, "missing Arabic string: \(key)") }
+    }
 }

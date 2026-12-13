@@ -144,7 +144,9 @@ export function openWrap(kPair, pairId, sealed) {
         deviceKey = decode(body.deviceKey);
         if (deviceKey.length !== 32) throw new CryptoFailure("bad device key");
       }
-      return { mirrorId, deviceId, deviceToken, dataKey, deviceKey };
+      const epoch = body.epoch === undefined ? 0 : body.epoch;
+      if (!Number.isSafeInteger(epoch) || epoch < 0) throw new CryptoFailure("bad epoch");
+      return { mirrorId, deviceId, deviceToken, dataKey, deviceKey, epoch };
     })(),
   );
 }

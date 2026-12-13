@@ -190,6 +190,65 @@ final class ExamSessionTests: XCTestCase {
         XCTAssertEqual(skills[1].fraction, 1)
     }
 
+    // MARK: - The progress strip
+
+    func testTheStripKnowsHowEachQuestionWent() {
+        let first = choice(), second = typed()
+        let exam = session([first, second])
+        XCTAssertEqual(exam.outcomes.count, 2)
+        XCTAssertTrue(exam.outcomes.allSatisfy { $0 == nil })
+        exam.answerChoice(1)
+        XCTAssertEqual(exam.outcomes[0], ExamOutcome.right)
+        XCTAssertNil(exam.outcomes[1])
+        exam.next()
+        exam.answerTyped("esta")
+        XCTAssertEqual(exam.outcomes[1], ExamOutcome.almost)
+        XCTAssertEqual(exam.outcome(at: 0), ExamOutcome.right)
+        XCTAssertNil(exam.outcome(at: 5))
+    }
+
+    func testTheQuestionNumberFollowsTheQuestion() {
+        let exam = session([choice(), typed()])
+        XCTAssertEqual(exam.number, 1)
+        XCTAssertEqual(exam.index0, 0)
+        exam.answerChoice(1)
+        exam.next()
+        XCTAssertEqual(exam.number, 2)
+        XCTAssertEqual(exam.index0, 1)
+        exam.answerTyped("está")
+        exam.next()
+        XCTAssertEqual(exam.number, 2)
+        XCTAssertEqual(exam.index0, 1)
+    }
+
+    func testARunOfRightAnswersIsCountedAndLostByOneMiss() {
+        let exam = session([choice(), choice(), typed()])
+        exam.answerChoice(1)
+        XCTAssertEqual(exam.streak, 1)
+        exam.next()
+        exam.answerChoice(1)
+        exam.next()
+        XCTAssertEqual(exam.streak, 2)
+        XCTAssertEqual(exam.bestStreak, 2)
+        // Partly right is not a run.
+        exam.answerTyped("esta")
+        XCTAssertEqual(exam.streak, 0)
+        XCTAssertEqual(exam.bestStreak, 2)
+        exam.next()
+        XCTAssertEqual(exam.phase, .finished)
+    }
+
+    func testSkippingCountsTheQuestionAndLeavesTheRunAlone() {
+        let exam = session([choice(), typed()])
+        exam.answerChoice(1)
+        exam.next()
+        exam.skipWithoutScore()
+        XCTAssertEqual(exam.skippedCount, 1)
+        XCTAssertEqual(exam.total, 1)
+        XCTAssertEqual(exam.streak, 1)
+        XCTAssertEqual(exam.phase, .finished)
+    }
+
     // MARK: - Written answers
 
     func testAWrittenAnswerIsScoredByTheAI() async {

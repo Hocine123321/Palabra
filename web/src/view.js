@@ -40,7 +40,8 @@ export function pairScreen({ link, status, lang, onCancel, onRestart }, tr = t) 
   const message = { expired: "Pairing expired.", cancelled: "Pairing was cancelled.", error: "Something went wrong. Try again." }[status];
   return h(
     "main",
-    { class: "screen", lang },
+    { class: "screen pairing-screen", lang },
+    h("p", { class: "pairing-eyebrow" }, tr("Palabra Mirroring", lang)),
     h("h1", {}, tr("Pair this computer", lang)),
     waiting ? h("p", { class: "secondary" }, tr("On your phone open Palabra, then Settings, Mirroring, Pair a Computer, and scan this code.", lang)) : null,
     waiting ? h("div", { class: "qr-box" }, qrTree(link)) : null,
@@ -53,7 +54,8 @@ export function pairScreen({ link, status, lang, onCancel, onRestart }, tr = t) 
 export function confirmScreen({ code, lang, waiting, onMatch, onCancel }, tr = t) {
   return h(
     "main",
-    { class: "screen", lang },
+    { class: "screen pairing-screen", lang },
+    h("p", { class: "pairing-eyebrow" }, tr("Palabra Mirroring", lang)),
     h("h1", {}, tr("Check the code", lang)),
     h("p", { class: "code", dir: "ltr", "aria-label": code }, code),
     h("p", { class: "secondary" }, tr("The code on your phone and on this screen must be the same. If they differ, cancel.", lang)),

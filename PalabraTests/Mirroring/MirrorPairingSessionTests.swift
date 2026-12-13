@@ -116,6 +116,7 @@ final class MirrorPairingSessionTests: XCTestCase {
         let kPair = try MirrorCrypto.agree(privateKey: browser, otherPublic: Data(hex: vectors.pair.phonePubHex), nonce: Data(hex: vectors.pair.nonceHex))
         let wrap = try XCTUnwrap(JSONSerialization.jsonObject(with: try MirrorCrypto.openWrap(key: kPair, pairID: vectors.pair.pairId, sealed: sealed)) as? [String: Any])
         XCTAssertEqual(wrap["v"] as? Int, 1)
+        XCTAssertEqual(wrap["epoch"] as? Int, saved.epoch)
         XCTAssertEqual(wrap["mirrorId"] as? String, "MIR1")
         XCTAssertEqual(wrap["dataKey"] as? String, saved.dataKey)
         XCTAssertEqual(MirrorCrypto.sha256Hex(try XCTUnwrap(wrap["deviceToken"] as? String)), tokenHash)
@@ -196,6 +197,25 @@ final class MirrorPairingSessionTests: XCTestCase {
         XCTAssertEqual(store.load()?.computers.map(\.name), ["Computer 1", "Computer 2"])
     }
 
+    func testPairingAfterRotationSendsTheCurrentEpoch() async throws {
+        let server = Server()
+        let store = MirrorSecretsStore(keychain: KeychainStore(account: account))
+        XCTAssertTrue(store.save(MirrorSecrets(
+            origin: "https://x.test", mirrorID: "OLD", ownerDeviceID: "own", ownerToken: "tok",
+            dataKey: Base64URL.encode(Data(count: 32)), computers: [], epoch: 3
+        )))
+        let (session, _) = try makeSession(server, store: store)
+        await session.start()
+        await session.confirm()
+        XCTAssertEqual(session.phase, .done)
+        let reply = try XCTUnwrap(server.sent("/reply").first)
+        let sealed = try XCTUnwrap(Base64URL.decode(try XCTUnwrap(json(reply)["sealed"] as? String)))
+        let browser = try P256.KeyAgreement.PrivateKey(rawRepresentation: Data(hex: vectors.pair.browserPrivHex))
+        let key = try MirrorCrypto.agree(privateKey: browser, otherPublic: Data(hex: vectors.pair.phonePubHex), nonce: Data(hex: vectors.pair.nonceHex))
+        let wrap = try XCTUnwrap(JSONSerialization.jsonObject(with: try MirrorCrypto.openWrap(key: key, pairID: vectors.pair.pairId, sealed: sealed)) as? [String: Any])
+        XCTAssertEqual(wrap["epoch"] as? Int, 3)
+    }
+
     func testSecretsForAnotherOriginFailWithoutAnyRequest() async throws {
         let server = Server()
         let store = MirrorSecretsStore(keychain: KeychainStore(account: account))
@@ -234,7 +254,7 @@ final class MirrorPairingSessionTests: XCTestCase {
         let (session, store) = try makeSession(server)
         await session.start()
         await session.confirm()
-        XCTAssertEqual(session.phase, .failed(.other))
+        XCTAssertEqual(session.phase, .failed(.server))
         XCTAssertEqual(server.sent("DELETE").count, 1)
         XCTAssertEqual(store.load()?.computers.count, 0, "a computer that never got its keys is not listed")
     }
@@ -259,7 +279,7 @@ final class MirrorPairingSessionTests: XCTestCase {
         let link = PairingLink(origin: origin, pairID: vectors.pair.pairId, browserPublic: offCurve, nonce: Data(hex: vectors.pair.nonceHex))
         let session = MirrorPairingSession(link: link, client: MirrorClient(origin: origin, session: MockURLProtocol.session()), secrets: MirrorSecretsStore(keychain: KeychainStore(account: account)))
         await session.start()
-        XCTAssertEqual(session.phase, .failed(.other))
+        XCTAssertEqual(session.phase, .failed(.invalidKey))
         XCTAssertTrue(server.requests.value.isEmpty)
     }
 }

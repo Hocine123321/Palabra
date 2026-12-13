@@ -42,6 +42,12 @@ final class ExamSession {
     private(set) var needsSelfCheck = false
     /// The answer waiting for a self-check.
     private(set) var pendingWritten: String?
+    /// Fully right answers in a row: the run the question screen shows.
+    private(set) var streak = 0
+    /// The longest such run in this exam.
+    private(set) var bestStreak = 0
+    /// Questions taken out of the exam (skipped, or impossible to answer right now).
+    private(set) var skippedCount = 0
 
     private let grader: ExamGrading?
     private let now: () -> Date
@@ -66,7 +72,22 @@ final class ExamSession {
 
     var current: ExamQuestion? { phase == .finished || !questions.indices.contains(index) ? nil : questions[index] }
     var total: Int { questions.count }
+    /// 0-based position of the question on screen (the last question once the exam has finished).
+    var index0: Int { questions.isEmpty ? 0 : min(index, questions.count - 1) }
+    /// 1-based number of the question on screen: "3 of 10".
+    var number: Int { questions.isEmpty ? 0 : min(index + 1, questions.count) }
     var answeredCount: Int { records.count }
+    /// How each question has gone so far (nil while unanswered), one entry per question on screen.
+    var outcomes: [ExamOutcome?] { questions.indices.map { outcome(at: $0) } }
+
+    /// How the question at `index` went, or nil while it is unanswered.
+    func outcome(at position: Int) -> ExamOutcome? {
+        guard questions.indices.contains(position) else { return nil }
+        let id = questions[position].id
+        guard let record = records.last(where: { $0.id == id }) else { return nil }
+        return ExamOutcome(score: record.score)
+    }
+
     /// 0...1 through the exam.
     var progress: Double { total == 0 ? 1 : Double(records.count) / Double(total) }
     var scoreSum: Double { records.reduce(0) { $0 + $1.score } }
@@ -164,6 +185,7 @@ final class ExamSession {
     func skipWithoutScore() {
         guard phase == .asking, let question = current else { return }
         questions.removeAll { $0.id == question.id }
+        skippedCount += 1
         needsSelfCheck = false
         pendingWritten = nil
         if index >= questions.count { finish() }
@@ -195,6 +217,8 @@ final class ExamSession {
             given: given, expected: expected ?? question.expectedText, feedback: feedback
         )
         records.append(result)
+        streak = result.isCorrect ? streak + 1 : 0
+        bestStreak = max(bestStreak, streak)
         lastRecord = result
         needsSelfCheck = false
         pendingWritten = nil

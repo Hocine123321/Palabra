@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Chooses what an exam covers: which words, how many questions, which skills, and whether AI helps.
+/// Chooses what an exam covers: which words, how many questions, which skills, and whether AI helps. The plan card at
+/// the top says what those choices add up to — questions, words, roughly how long — so the exam holds no surprises.
 struct ExamSetupView: View {
     @Binding var path: [StudyRoute]
     @Environment(AppEnvironment.self) private var environment
@@ -14,7 +15,9 @@ struct ExamSetupView: View {
     }
 
     private var sections: [Count] {
-        Dictionary(grouping: words.compactMap(\.category), by: { $0 }).map { Count(name: $0.key, count: $0.value.count) }.sorted { $0.name < $1.name }
+        Dictionary(grouping: words.compactMap(\.category), by: { $0 })
+            .map { Count(name: $0.key, count: $0.value.count) }
+            .sorted { $0.name < $1.name }
     }
 
     private var tags: [Count] {
@@ -24,21 +27,19 @@ struct ExamSetupView: View {
     }
 
     private var needReviewCount: Int { words.filter(\.needsReview).count }
-
-    /// How many words the current source covers.
-    private var sourceCount: Int {
-        switch config.source {
-        case .all, .weakest, .recent: return words.count
-        case .needReview: return needReviewCount
-        case .section(let name): return words.filter { $0.category == name }.count
-        case .tag(let tag): return words.filter { word in word.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }.count
-        case .words(let ids): return ids.count
-        }
-    }
-
-    private var canStart: Bool { sourceCount > 0 && !config.kinds.isEmpty }
+    private var plan: ExamPlan { ExamPlan(config: config, words: words) }
+    private var canStart: Bool { plan.canStart }
     private var aiAvailable: Bool { environment.hasAPIKey && environment.selectedModel != nil }
     private var speechAvailable: Bool { environment.speech.isAvailable }
+
+    /// A section or tag the person picked, shown as a chip that can be cleared.
+    private var chosenSectionOrTag: String? {
+        switch config.source {
+        case .section(let name): return name
+        case .tag(let tag): return "#\(tag)"
+        default: return nil
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -54,6 +55,7 @@ struct ExamSetupView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        planCard
                         wordsCard
                         countCard
                         skillsCard
@@ -77,6 +79,42 @@ struct ExamSetupView: View {
         }
     }
 
+    // MARK: - The plan
+
+    private var planCard: some View {
+        CutoutCard(tint: Theme.tileTints[3]) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack(alignment: .bottom, spacing: Theme.Spacing.lg) {
+                    planStat(plan.questionCount, caption: "questions")
+                    planStat(plan.estimatedMinutes, caption: "minutes")
+                    planStat(plan.wordsAsked, caption: "words")
+                    Spacer(minLength: 0)
+                }
+                .opacity(canStart ? 1 : 0.55)
+                Text(config.useAI
+                     ? LocalizedStringKey("Fresh sentences and checked answers from your AI model.")
+                     : LocalizedStringKey("Made from your own words. No connection needed."))
+                    .font(.footnote)
+                    .opacity(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.Spacing.md + 2)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous))
+        .accessibilityIdentifier("examPlanCard")
+    }
+
+    /// One number with its word under it, never wrapping, so a long count cannot push the card around.
+    private func planStat(_ value: Int, caption: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: "\(value)")
+                .font(Theme.Font.title.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(caption).font(.caption.weight(.semibold)).opacity(0.65)
+        }
+    }
+
     // MARK: - Cards
 
     private func card<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
@@ -91,42 +129,111 @@ struct ExamSetupView: View {
 
     private var wordsCard: some View {
         card("Words") {
-            Picker("Words", selection: $config.source) {
-                Text("All words").tag(ExamSource.all)
-                Text("Weakest first").tag(ExamSource.weakest)
-                Text("Recently added").tag(ExamSource.recent)
-                if needReviewCount > 0 { Text("Need Review").tag(ExamSource.needReview) }
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                    Text(verbatim: "\(section.name) (\(section.count))").tag(ExamSource.section(section.name))
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                FlowLayout(spacing: Theme.Spacing.sm) {
+                    sourceChip(.all, title: "All words", count: plan.poolCount)
+                    sourceChip(.weakest, title: "Weakest first", count: ExamPlan.poolCount(.weakest, words: words))
+                    sourceChip(.recent, title: "Recently added", count: ExamPlan.poolCount(.recent, words: words))
+                    if needReviewCount > 0 {
+                        sourceChip(.needReview, title: "Need Review", count: needReviewCount)
+                    }
+                    if let chosenSectionOrTag { chosenChip(chosenSectionOrTag) }
                 }
-                ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
-                    Text(verbatim: "#\(tag.name) (\(tag.count))").tag(ExamSource.tag(tag.name))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !sections.isEmpty || !tags.isEmpty { sectionMenu }
+                if plan.isThinPool {
+                    Text("With fewer than 4 words some question types are skipped.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSecondary)
+                } else {
+                    Text("\(plan.poolCount) words in this exam's pool")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSecondary)
                 }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(Theme.accentDeep)
-            .accessibilityIdentifier("examSourcePicker")
-            Text("\(sourceCount) words in this exam's pool")
-                .font(.caption)
-                .foregroundStyle(Theme.inkSecondary)
-            if words.count < 4 {
-                Text("With fewer than 4 words some question types are skipped.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSecondary)
             }
         }
     }
 
-    private var countCard: some View {
-        card("Questions") {
-            Picker("Questions", selection: $config.questionCount) {
-                ForEach(ExamConfig.questionCounts, id: \.self) { count in
-                    Text(verbatim: "\(count)").tag(count)
+    /// A source you can pick in one tap, with how many words it holds.
+    private func sourceChip(_ source: ExamSource, title: LocalizedStringKey, count: Int) -> some View {
+        let selected = config.source == source
+        return Button {
+            config.source = source
+        } label: {
+            HStack(spacing: Theme.Spacing.xs + 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(verbatim: "\(count)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .opacity(0.65)
+            }
+            .foregroundStyle(selected ? Theme.onTint : Theme.ink)
+            .padding(.horizontal, Theme.Spacing.sm + 4)
+            .padding(.vertical, 8)
+            .background(selected ? Theme.accent : Theme.fill.opacity(0.8), in: Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The section or tag in use, with a tap to go back to every word.
+    private func chosenChip(_ text: String) -> some View {
+        Button { config.source = .all } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Text(verbatim: text).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Image(systemName: "xmark.circle.fill").font(.caption)
+            }
+            .foregroundStyle(Theme.onTint)
+            .padding(.horizontal, Theme.Spacing.sm + 4)
+            .padding(.vertical, 8)
+            .background(Theme.accent, in: Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Clear"))
+        .accessibilityIdentifier("examSourceClear")
+    }
+
+    private var sectionMenu: some View {
+        Menu {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                Button { config.source = .section(section.name) } label: {
+                    Text(verbatim: "\(section.name) (\(section.count))")
                 }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("examCountPicker")
+            if !sections.isEmpty, !tags.isEmpty { Divider() }
+            ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
+                Button { config.source = .tag(tag.name) } label: {
+                    Text(verbatim: "#\(tag.name) (\(tag.count))")
+                }
+            }
+        } label: {
+            Label("A Section or a Tag", systemImage: "square.grid.2x2")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.accentDeep)
+        }
+        .accessibilityIdentifier("examSourcePicker")
+    }
+
+    private var countCard: some View {
+        card("Questions") {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Picker("Questions", selection: $config.questionCount) {
+                    ForEach(ExamConfig.questionCounts, id: \.self) { count in
+                        Text(verbatim: "\(count)").tag(count)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("examCountPicker")
+                if canStart {
+                    Text("About \(plan.estimatedMinutes) min")
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSecondary)
+                    if plan.questionCount < config.questionCount {
+                        Text("There aren't enough words for that many questions.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.accentDeep)
+                    }
+                }
+            }
         }
     }
 
@@ -189,13 +296,24 @@ struct ExamSetupView: View {
         .glassCard()
     }
 
+    // MARK: - Starting
+
     private var startButton: some View {
-        Button { path.append(.exam(config)) } label: {
-            Label("Start Exam", systemImage: "play.fill")
+        VStack(spacing: Theme.Spacing.sm) {
+            Button { path.append(.exam(config)) } label: {
+                Label("Start Exam", systemImage: "play.fill")
+            }
+            .buttonStyle(.primary)
+            .disabled(!canStart)
+            .accessibilityIdentifier("startExamButton")
+            if !canStart, !words.isEmpty {
+                Text(plan.poolCount == 0
+                     ? LocalizedStringKey("This choice has no words yet.")
+                     : LocalizedStringKey("Pick at least one skill."))
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkSecondary)
+            }
         }
-        .buttonStyle(.primary)
-        .disabled(!canStart)
-        .accessibilityIdentifier("startExamButton")
     }
 
     private var historyButton: some View {

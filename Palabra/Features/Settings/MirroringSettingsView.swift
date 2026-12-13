@@ -4,6 +4,7 @@ import SwiftUI
 struct MirroringSettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var showScanner = false
+    @State private var scannedCode: String?
     @State private var pasted = ""
     @State private var linkProblem = false
     @State private var pending: PendingPairing?
@@ -28,7 +29,12 @@ struct MirroringSettingsView: View {
         }
         .navigationTitle("Mirroring")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showScanner) { scanner }
+        .fullScreenCover(isPresented: $showScanner, onDismiss: {
+            if let code = scannedCode {
+                scannedCode = nil
+                open(code)
+            }
+        }) { scanner }
         .sheet(item: $pending) { item in
             PairingSheet(session: environment.mirror.makePairingSession(link: item.link)) { finished in
                 if finished { environment.mirror.didPair(); Task { await environment.mirrorSyncIfEnabled(force: true) } }
@@ -155,7 +161,7 @@ struct MirroringSettingsView: View {
 
     private var scanner: some View {
         NavigationStack {
-            QRScannerView { code in open(code); showScanner = false }
+            QRScannerView { code in scannedCode = code; showScanner = false }
                 .navigationTitle("Scan the Code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showScanner = false } } }
@@ -203,18 +209,28 @@ private struct PairingSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: Theme.Spacing.lg) {
-                content
-                Spacer()
+            ZStack {
+                ScreenBackdrop(style: .calm)
+                ScrollView {
+                    VStack(spacing: Theme.Spacing.lg) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(Theme.Spacing.lg)
+                }
             }
-            .padding(Theme.Spacing.lg)
             .navigationTitle("Pair a Computer")
             .navigationBarTitleDisplayMode(.inline)
         }
         .task { await session.start() }
-        .interactiveDismissDisabled(session.phase == .finishing)
+        .interactiveDismissDisabled(session.phase == .finishing || session.phase == .joining || isAwaitingConfirmation)
         // Swiping the sheet away after "paired" must still update the phone, so report here, not in the Done button.
         .onDisappear { finish(session.phase == .done) }
+    }
+
+    private var isAwaitingConfirmation: Bool {
+        if case .awaitingConfirmation = session.phase { return true }
+        return false
     }
 
     @ViewBuilder private var content: some View {
@@ -226,6 +242,9 @@ private struct PairingSheet: View {
             }
         case .awaitingConfirmation(let code):
             VStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "laptopcomputer.and.iphone")
+                    .font(.largeTitle)
+                    .foregroundStyle(Theme.accentDeep)
                 Text(verbatim: code)
                     .font(.system(size: 56, weight: .bold, design: .rounded))
                     .monospacedDigit()
@@ -261,11 +280,13 @@ private struct PairingSheet: View {
     static func message(for failure: MirrorPairingSession.Failure) -> LocalizedStringKey {
         switch failure {
         case .slotTaken: return "Another phone already answered this code. Refresh the computer's page and try again."
-        case .expired: return "The code expired. Refresh the computer's page and scan the new one."
+        case .expired: return "The code expired or the pairing service was not found. Refresh the computer's page and check the Worker deployment."
         case .offline: return "You're offline. Connect and try again."
         case .alreadyPairedElsewhere: return "This phone is already paired with a different Worker. Turn Mirroring off first."
         case .tooManyComputers: return "You've reached the limit of 8 computers. Remove one first."
         case .rateLimited: return "The Worker is busy. Try again in a few minutes."
+        case .server: return "The server couldn't complete pairing. Check your Worker deployment and try again."
+        case .invalidKey: return "This pairing code is invalid. Refresh the computer's page and scan the new code."
         case .other: return "Pairing didn't work. Refresh the computer's page and try again."
         }
     }

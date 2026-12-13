@@ -15,14 +15,15 @@ struct ExamSpeakButton: View {
     }
 }
 
-/// One question: the prompt, the way to answer it, and after answering the result with a Next button.
+/// One question: the prompt, the way to answer it, and after answering the result with a Next button. The strip at the
+/// top shows every question in the exam and how each has gone, so the person always knows where they are.
 struct ExamQuestionView: View {
     let session: ExamSession
     let question: ExamQuestion
     let speaker: SentenceSpeaker
 
     private var answered: Bool { session.phase == .answered }
-    private var isLast: Bool { session.answeredCount >= session.total }
+    private var isLast: Bool { session.number >= session.total }
 
     var body: some View {
         ScrollView {
@@ -32,12 +33,16 @@ struct ExamQuestionView: View {
                 if answered { feedback } else { answerArea }
             }
             .padding(Theme.Spacing.md)
+            .animation(Motion.reduced(Motion.standard), value: answered)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             if answered {
                 Button { session.next() } label: {
-                    Text(isLast ? LocalizedStringKey("See Results") : LocalizedStringKey("Next"))
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Text(isLast ? LocalizedStringKey("See Results") : LocalizedStringKey("Next"))
+                        Image(systemName: isLast ? "flag.checkered" : "arrow.right")
+                    }
                 }
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.Spacing.md)
@@ -55,16 +60,37 @@ struct ExamQuestionView: View {
 
     private var header: some View {
         VStack(spacing: Theme.Spacing.sm) {
-            HStack {
+            HStack(spacing: Theme.Spacing.sm + 2) {
                 Chip(titleKey: LocalizedStringKey(question.kind.skill.title))
-                Spacer()
-                Text("\(min(session.answeredCount + (answered ? 0 : 1), session.total)) of \(session.total)")
+                if session.streak >= 2 {
+                    streakBadge
+                }
+                Spacer(minLength: 0)
+                if session.answeredCount > 0 {
+                    Text(verbatim: "\(session.percent)%")
+                        .font(.footnote.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Theme.accentDeep)
+                }
+                Text("\(session.number) of \(session.total)")
                     .font(.footnote.weight(.semibold).monospacedDigit())
                     .foregroundStyle(Theme.inkSecondary)
                     .accessibilityIdentifier("examProgressLabel")
             }
-            StudyProgressTrack(fraction: session.progress)
+            ExamProgressStrip(outcomes: session.outcomes, currentIndex: answered ? nil : session.index)
         }
+    }
+
+    /// A run of right answers, when there is one worth showing.
+    private var streakBadge: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "flame.fill").font(.caption2)
+            Text(verbatim: "\(session.streak)")
+                .font(.caption.weight(.bold).monospacedDigit())
+        }
+        .foregroundStyle(Theme.accentDeep)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(session.streak) in a row"))
+        .accessibilityIdentifier("examStreakLabel")
     }
 
     private var promptCard: some View {
@@ -153,10 +179,10 @@ struct ExamQuestionView: View {
                 Text(note).font(.subheadline).foregroundStyle(Theme.inkSecondary)
             }
             if !record.isCorrect, !record.given.isEmpty, question.kind != .matchPairs, !isChoice {
-                labelled("Your answer", record.given)
+                labelled("Your answer", record.given, symbol: "xmark", tint: Theme.error)
             }
             if !record.isCorrect, question.kind != .matchPairs, !record.expected.isEmpty {
-                labelled("Answer", record.expected)
+                labelled("Answer", record.expected, symbol: "checkmark", tint: Theme.success)
             }
             if let feedback = record.feedback, !feedback.isEmpty {
                 Text(verbatim: feedback).font(.subheadline).foregroundStyle(Theme.ink)
@@ -183,10 +209,15 @@ struct ExamQuestionView: View {
         return false
     }
 
-    private func labelled(_ title: LocalizedStringKey, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
-            Text(verbatim: text).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+    private func labelled(_ title: LocalizedStringKey, _ text: String, symbol: String, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs + 2) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSecondary)
+                Text(verbatim: text).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+            }
         }
     }
 
